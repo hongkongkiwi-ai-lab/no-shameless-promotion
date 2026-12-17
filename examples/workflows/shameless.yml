@@ -1,0 +1,40 @@
+# Example workflow: enforce shameless attribution rules across commits, PRs, issues,
+# comments, reviews, and releases.
+#
+# Replace `your-org/no-shameless-promotion@main` with the repository/ref that hosts
+# this action. `pull_request_target` is used so the token can PATCH fork-PR bodies;
+# the action never checks out or executes PR code.
+#
+# If you subscribe to `release` events and want release bodies auto-cleaned, add
+# `contents: write` to permissions (updating a release requires it).
+name: shameless
+
+on:
+  push:
+  pull_request_target:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  commit_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  shameless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: your-org/no-shameless-promotion@main
+        with:
+          github_token: ${{ github.token }}
+          fix_body: 'true'

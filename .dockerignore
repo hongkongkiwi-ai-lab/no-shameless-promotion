@@ -1,0 +1,5 @@
+target
+.git
+.commandcode
+.DS_Store
+*.shameless.bak

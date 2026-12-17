@@ -1,0 +1,17 @@
+name: 'Shameless'
+description: 'Block and clean AI-vendor attribution in commits, PRs, issues, comments, reviews, and releases'
+author: 'shameless'
+inputs:
+  github_token:
+    description: 'Token used to read PR commits and clean bodies (needs pull-requests/contents write for fixes)'
+    required: false
+    default: ${{ github.token }}
+  fix_body:
+    description: 'Auto-clean PR/issue/comment/release bodies when the token has write permission (true/false)'
+    required: false
+    default: 'true'
+runs:
+  using: 'docker'
+  image: 'Dockerfile'
+  args:
+    - 'action'

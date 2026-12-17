@@ -1,0 +1,15 @@
+# shameless configuration
+# mode: "attribution" strips vendor/agent attribution constructs and advertising;
+#       "aggressive" also removes any line mentioning a known AI vendor.
+mode = "attribution"
+# pre_push: "block" (default), "warn", or "off"
+pre_push = "block"
+# Remove --no-verify from `git commit` so commit-msg hooks run even when a tool
+# passes it (for example Aider does by default).
+strip_no_verify = false
+
+# Add your own vendors/domains/regexes here.
+extra_brands = []
+extra_domains = []
+extra_patterns = []
+ignore_patterns = []

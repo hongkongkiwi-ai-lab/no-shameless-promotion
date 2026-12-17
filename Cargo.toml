@@ -1,0 +1,29 @@
+[package]
+name = "shameless"
+version = "0.1.0"
+edition = "2021"
+description = "Intercept and strip AI-vendor attribution/advertising from commits, pull requests, issues, and reviews."
+license = "MIT"
+
+[[bin]]
+name = "shameless"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+aho-corasick = "1"
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+hmac = "0.12"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tiny_http = "0.12"
+toml = "0.8"
+ureq = { version = "2", features = ["json"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
