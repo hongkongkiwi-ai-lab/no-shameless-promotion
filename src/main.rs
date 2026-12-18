@@ -4,13 +4,15 @@ use serde_json::json;
 use shameless::action::{self, ActionOptions};
 use shameless::agent_hooks;
 use shameless::agents;
+use shameless::audit::{self, AuditOptions};
 use shameless::config::Config;
 use shameless::doctor;
 use shameless::filter::{clean_text, TextKind};
 use shameless::hook;
 use shameless::install::{self, InstallOptions, UninstallOptions};
 use shameless::mcp;
-use shameless::rules::Matcher;
+use shameless::rewrite::{self, RewriteOptions};
+use shameless::rules::{branch_agent, Matcher};
 use shameless::scan::{format_findings_text, scan_commit_range, scan_text, ScanReport};
 use shameless::serve::{self, ServeOptions};
 use shameless::shim;
@@ -75,7 +77,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Run a GitHub webhook server that cleans PR/issue/comment/release bodies
+    /// Run a GitHub/GitLab webhook server that cleans PR/issue/comment/review/release/discussion text
     Serve(ServeArgs),
     /// Stdio MCP proxy that sanitizes issue/PR/comment/commit tool arguments
     McpProxy {
@@ -88,6 +90,10 @@ enum Commands {
     },
     /// GitHub Actions entrypoint: check/clean the triggering event
     Action(ActionArgs),
+    /// Audit (and optionally fix) existing GitHub PRs, issues, comments, reviews, releases, discussions
+    GithubAudit(AuditArgs),
+    /// Rewrite existing local commit messages in a revision range
+    Rewrite(RewriteArgs),
 }
 
 #[derive(Args)]
@@ -98,6 +104,12 @@ struct ScanArgs {
     /// Scan commit messages in a git revision range (e.g. origin/main..HEAD)
     #[arg(long)]
     commits: Option<String>,
+    /// Scan a branch name for an AI-agent prefix (e.g. claude/fix)
+    #[arg(long)]
+    branch: Option<String>,
+    /// Scan a PR/issue title for attribution
+    #[arg(long)]
+    title: Option<String>,
     /// Text kind: auto, commit, body
     #[arg(long, default_value = "body")]
     kind: String,
@@ -174,15 +186,21 @@ struct InstallArgs {
     no_shims: bool,
     #[arg(long)]
     no_shell: bool,
-    /// Install harness-native lifecycle hooks for detected agents (Claude, Codex, Gemini, Antigravity, Cursor, Copilot)
+    /// Install harness-native lifecycle hooks for detected agents (Claude, Codex, Gemini, Antigravity, Cursor, Copilot, Qoder, CodeBuddy, Devin, Droid)
     #[arg(long)]
     native_hooks: bool,
+    /// Install commit-msg and pre-push hooks into the current repository only
+    #[arg(long)]
+    repo: bool,
 }
 
 #[derive(Args)]
 struct UninstallArgs {
     #[arg(long)]
     dry_run: bool,
+    /// Remove repo-local hooks from the current repository only
+    #[arg(long)]
+    repo: bool,
 }
 
 #[derive(Args)]
@@ -210,6 +228,32 @@ struct ActionArgs {
     dry_run: bool,
     #[arg(long)]
     no_fix: bool,
+}
+
+#[derive(Args)]
+struct RewriteArgs {
+    /// Git revision range (e.g. origin/main..HEAD) or rev-list option like --all; defaults to @{upstream}..HEAD
+    #[arg(long)]
+    range: Option<String>,
+    /// Show what would change without rewriting
+    #[arg(long)]
+    dry_run: bool,
+}
+
+#[derive(Args)]
+struct AuditArgs {
+    /// Repository in owner/name form
+    #[arg(long)]
+    repo: String,
+    /// Apply fixes through the GitHub API
+    #[arg(long)]
+    fix: bool,
+    /// With --fix, show what would change without writing
+    #[arg(long)]
+    dry_run: bool,
+    /// Maximum items per resource (0 = default 1000)
+    #[arg(long, default_value_t = 1000)]
+    limit: usize,
 }
 
 fn main() {
@@ -267,6 +311,7 @@ fn run(cli: Cli) -> Result<i32> {
                 no_shims: args.no_shims,
                 no_shell: args.no_shell,
                 native_hooks: args.native_hooks,
+                repo: args.repo,
             })?;
             for a in &summary.actions {
                 println!("{a}");
@@ -294,6 +339,7 @@ fn run(cli: Cli) -> Result<i32> {
         Commands::Uninstall(args) => {
             let summary = install::run_uninstall(&UninstallOptions {
                 dry_run: args.dry_run,
+                repo: args.repo,
             })?;
             for a in &summary.actions {
                 println!("{a}");
@@ -321,6 +367,16 @@ fn run(cli: Cli) -> Result<i32> {
         Commands::Action(args) => action::run(&ActionOptions {
             dry_run: args.dry_run,
             no_fix: args.no_fix,
+        }),
+        Commands::GithubAudit(args) => audit::run(&AuditOptions {
+            repo: args.repo,
+            fix: args.fix,
+            dry_run: args.dry_run,
+            limit: args.limit,
+        }),
+        Commands::Rewrite(args) => rewrite::run(&RewriteOptions {
+            range: args.range,
+            dry_run: args.dry_run,
         }),
     }
 }
@@ -377,7 +433,36 @@ fn run_scan(args: ScanArgs) -> Result<i32> {
     let kind = TextKind::parse(&args.kind);
     let mut findings = Vec::new();
 
-    if let Some(range) = &args.commits {
+    if let Some(branch) = &args.branch {
+        if !args.files.is_empty() || args.commits.is_some() || args.title.is_some() {
+            return Err(anyhow!(
+                "--branch cannot be combined with files, --commits, or --title"
+            ));
+        }
+        if let Some(hit) = branch_agent(branch) {
+            findings.push(shameless::scan::ScanFinding {
+                source: "branch".to_string(),
+                commit: None,
+                line: None,
+                rule: "branch-name".to_string(),
+                brand: hit.label,
+                text: branch.clone(),
+            });
+        }
+    } else if let Some(title) = &args.title {
+        if !args.files.is_empty() || args.commits.is_some() {
+            return Err(anyhow!(
+                "--title cannot be combined with files or --commits"
+            ));
+        }
+        findings.extend(scan_text(
+            &matcher,
+            title,
+            TextKind::Body,
+            "title",
+            aggressive,
+        ));
+    } else if let Some(range) = &args.commits {
         if !args.files.is_empty() {
             return Err(anyhow!("--commits cannot be combined with files"));
         }

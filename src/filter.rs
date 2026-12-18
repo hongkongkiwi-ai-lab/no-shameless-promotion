@@ -220,6 +220,20 @@ pub fn clean_commit(input: &str, matcher: &Matcher) -> FilterResult {
     clean_text(input, TextKind::Commit, matcher, false)
 }
 
+/// Cleans a PR/issue/discussion title. Returns None when unchanged or empty after cleaning.
+pub fn clean_title(input: &str, matcher: &Matcher) -> Option<String> {
+    let cleaned = clean_body(input, matcher);
+    if !cleaned.changed() {
+        return None;
+    }
+    let trimmed = cleaned.text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
 pub fn clean_body(input: &str, matcher: &Matcher) -> FilterResult {
     clean_text(input, TextKind::Body, matcher, false)
 }
@@ -256,6 +270,21 @@ mod tests {
             "Fix parser cache bug\n\nAvoid recomputing cached results.\n"
         );
         assert_eq!(out.removed.len(), 1);
+    }
+
+    #[test]
+    fn cleans_titles() {
+        let m = m();
+        assert_eq!(
+            clean_title(
+                "Fix bug\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+                &m
+            )
+            .as_deref(),
+            Some("Fix bug")
+        );
+        assert!(clean_title("Generated with Codebuff", &m).is_none());
+        assert!(clean_title("Normal title", &m).is_none());
     }
 
     #[test]

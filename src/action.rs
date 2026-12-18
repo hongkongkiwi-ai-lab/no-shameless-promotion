@@ -1,5 +1,6 @@
 use crate::config::Config;
-use crate::filter::clean_body;
+use crate::filter::{clean_body, clean_title};
+use crate::rules::branch_agent;
 use crate::rules::Matcher;
 use crate::scan::{format_findings_text, scan_git_revs, scan_messages, ScanFinding, ScanReport};
 use crate::util;
@@ -15,13 +16,68 @@ pub struct ActionOptions {
     pub no_fix: bool,
 }
 
-struct GhApi {
+pub struct GhApi {
     token: String,
     base: String,
 }
 
+pub fn resolve_token() -> Option<String> {
+    if let Some(v) = env::var("SHAMELESS_GITHUB_TOKEN_FILE")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .and_then(|p| fs::read_to_string(p).ok())
+    {
+        let t = v.trim();
+        if !t.is_empty() {
+            return Some(t.to_string());
+        }
+    }
+    if let Some(v) = env::var("SHAMELESS_GITHUB_TOKEN_CMD")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        if let Ok(o) = std::process::Command::new("sh").arg("-c").arg(&v).output() {
+            if o.status.success() {
+                let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if !t.is_empty() {
+                    return Some(t);
+                }
+            }
+        }
+    }
+    for key in [
+        "SHAMELESS_GITHUB_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "INPUT_GITHUB_TOKEN",
+        "INPUT_GITHUB-TOKEN",
+    ] {
+        if let Ok(v) = env::var(key) {
+            let t = v.trim();
+            if !t.is_empty() {
+                return Some(t.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn github_graphql_url(api_base: &str) -> String {
+    if let Ok(url) = env::var("SHAMELESS_GITHUB_GRAPHQL_URL") {
+        if !url.trim().is_empty() {
+            return url;
+        }
+    }
+    let base = api_base.trim_end_matches('/');
+    if let Some(prefix) = base.strip_suffix("/api/v3") {
+        format!("{prefix}/api/graphql")
+    } else {
+        format!("{base}/graphql")
+    }
+}
+
 impl GhApi {
-    fn new(token: String) -> Self {
+    pub fn new(token: String) -> Self {
         let base = env::var("SHAMELESS_GITHUB_API_URL")
             .unwrap_or_else(|_| "https://api.github.com".to_string());
         Self {
@@ -30,10 +86,14 @@ impl GhApi {
         }
     }
 
-    fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+    pub fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
         let url = format!("{}{}", self.base, path);
+        self.request_url(method, &url, body)
+    }
+
+    fn request_url(&self, method: &str, url: &str, body: Option<Value>) -> Result<Value> {
         let auth = format!("Bearer {}", self.token);
-        let req = ureq::request(method, &url)
+        let req = ureq::request(method, url)
             .set("Authorization", &auth)
             .set("Accept", "application/vnd.github+json")
             .set("X-GitHub-Api-Version", "2022-11-28")
@@ -58,22 +118,35 @@ impl GhApi {
                 Err(anyhow!(
                     "GitHub API {} {} -> {}: {}",
                     method,
-                    path,
+                    url,
                     code,
                     text.chars().take(300).collect::<String>()
                 ))
             }
-            Err(e) => Err(anyhow!("GitHub API {} {} failed: {}", method, path, e)),
+            Err(e) => Err(anyhow!("GitHub API {} {} failed: {}", method, url, e)),
         }
     }
 
-    fn get_json(&self, path: &str) -> Result<Value> {
+    pub fn get_json(&self, path: &str) -> Result<Value> {
         self.request("GET", path, None)
     }
 
-    fn update_body(&self, method: &str, path: &str, body: &str) -> Result<()> {
-        self.request(method, path, Some(json!({ "body": body })))?;
+    pub fn update_fields(&self, method: &str, path: &str, fields: Value) -> Result<()> {
+        self.request(method, path, Some(fields))?;
         Ok(())
+    }
+
+    pub fn update_body(&self, method: &str, path: &str, body: &str) -> Result<()> {
+        self.update_fields(method, path, json!({ "body": body }))
+    }
+
+    pub fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
+        let url = github_graphql_url(&self.base);
+        self.request_url(
+            "POST",
+            &url,
+            Some(json!({"query": query, "variables": variables})),
+        )
     }
 }
 
@@ -202,6 +275,7 @@ fn fetch_pr_commits(
 
 struct Ctx<'a> {
     matcher: &'a Matcher,
+    cfg: &'a Config,
     opts: &'a ActionOptions,
     api: Option<GhApi>,
     fix_body_enabled: bool,
@@ -211,6 +285,100 @@ struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
+    fn add_identities(&mut self, found: Vec<String>) {
+        if found.is_empty() {
+            return;
+        }
+        match self.cfg.check_identities.to_ascii_lowercase().as_str() {
+            "off" => {}
+            "warn" => {
+                for f in found {
+                    self.info.push(format!("warning: {f}"));
+                }
+            }
+            _ => self.violations.extend(found),
+        }
+    }
+
+    fn check_branch(&mut self, branch: &str) {
+        let mode = self.cfg.branch_names.to_ascii_lowercase();
+        if mode == "off" {
+            return;
+        }
+        if let Some(hit) = branch_agent(branch) {
+            let msg = format!("branch name '{}' carries the {} prefix", branch, hit.label);
+            if mode == "warn" {
+                self.info.push(format!("warning: {msg}"));
+            } else {
+                self.violations.push(msg);
+            }
+        }
+    }
+
+    fn fix_title(&mut self, what: &str, api_path: &str, title: &str) {
+        let Some(cleaned) = clean_title(title, self.matcher) else {
+            return;
+        };
+        let can_fix = self.fix_body_enabled && !self.opts.dry_run && self.api.is_some();
+        if self.fix_body_enabled && self.opts.dry_run {
+            self.info
+                .push(format!("[dry-run] would clean {what} at {api_path}: title"));
+            return;
+        }
+        if can_fix {
+            let api = self.api.as_ref().unwrap();
+            match api.update_fields("PATCH", api_path, json!({ "title": cleaned })) {
+                Ok(()) => {
+                    self.fixed.push(format!("cleaned {what} at {api_path}"));
+                    return;
+                }
+                Err(e) => self
+                    .violations
+                    .push(format!("{what} has attribution and PATCH failed: {e}")),
+            }
+        }
+        self.violations.push(format!("{what}: title attribution"));
+    }
+
+    fn fix_graphql(&mut self, what: &str, node_id: &str, body: &str, query: &str) {
+        let cleaned = clean_body(body, self.matcher);
+        if !cleaned.changed() {
+            return;
+        }
+        let removed_desc: Vec<String> = cleaned
+            .removed
+            .iter()
+            .map(|r| format!("line {} [{}] {}", r.line, r.finding.brand, r.finding.rule))
+            .collect();
+        let can_fix = self.fix_body_enabled && !self.opts.dry_run && self.api.is_some();
+        if self.fix_body_enabled && self.opts.dry_run {
+            self.info.push(format!(
+                "[dry-run] would clean {what}: {}",
+                removed_desc.join("; ")
+            ));
+            return;
+        }
+        if can_fix {
+            let api = self.api.as_ref().unwrap();
+            match api.graphql(query, json!({ "id": node_id, "body": cleaned.text })) {
+                Ok(_) => {
+                    self.fixed.push(format!(
+                        "cleaned {what} (removed {} line(s))",
+                        cleaned.removed.len()
+                    ));
+                    return;
+                }
+                Err(e) => {
+                    self.violations
+                        .push(format!("{what} has attribution and GraphQL failed: {e}"));
+                }
+            }
+        }
+        for desc in removed_desc {
+            self.violations.push(format!("{what}: {desc}"));
+        }
+    }
+
     fn fix_body(&mut self, what: &str, api_path: &str, body: &str) {
         self.fix_body_method(what, api_path, body, "PATCH");
     }
@@ -267,12 +435,7 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
 
     let cfg = Config::load_best_effort();
     let matcher = Matcher::new(&cfg)?;
-    let token = env::var("SHAMELESS_GITHUB_TOKEN")
-        .ok()
-        .or_else(|| env::var("GITHUB_TOKEN").ok())
-        .or_else(|| env::var("INPUT_GITHUB_TOKEN").ok())
-        .or_else(|| env::var("INPUT_GITHUB-TOKEN").ok())
-        .filter(|s| !s.trim().is_empty());
+    let token = resolve_token();
     let fix_body_enabled = match env::var("SHAMELESS_FIX_BODY")
         .ok()
         .or_else(|| env::var("INPUT_FIX_BODY").ok())
@@ -287,6 +450,7 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
 
     let mut ctx = Ctx {
         matcher: &matcher,
+        cfg: &cfg,
         opts,
         api,
         fix_body_enabled,
@@ -325,9 +489,9 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
                                             .pointer("/commit/message")
                                             .and_then(|s| s.as_str())
                                             .unwrap_or("");
-                                        ctx.violations.extend(
-                                            identity_violations_from_commit_json(&matcher, c, true),
-                                        );
+                                        ctx.add_identities(identity_violations_from_commit_json(
+                                            &matcher, c, true,
+                                        ));
                                         Some((sha.to_string(), msg.to_string()))
                                     })
                                     .collect();
@@ -355,8 +519,9 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
                             .unwrap_or("")
                             .to_string();
                         if !id.is_empty() {
-                            ctx.violations
-                                .extend(identity_violations_from_commit_json(&matcher, c, false));
+                            ctx.add_identities(identity_violations_from_commit_json(
+                                &matcher, c, false,
+                            ));
                             msgs.push((id, msg));
                         }
                     }
@@ -391,13 +556,31 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
             let body = payload
                 .pointer("/pull_request/body")
                 .and_then(|s| s.as_str());
-            if let (Some(n), Some(body)) = (number, body) {
+            let title = payload
+                .pointer("/pull_request/title")
+                .and_then(|s| s.as_str());
+            if let Some(head_ref) = payload
+                .pointer("/pull_request/head/ref")
+                .and_then(|s| s.as_str())
+            {
+                ctx.check_branch(head_ref);
+            }
+            if let Some(n) = number {
                 if !repo.is_empty() {
-                    ctx.fix_body(
-                        "pull request body",
-                        &format!("/repos/{repo}/pulls/{n}"),
-                        body,
-                    );
+                    if let Some(body) = body {
+                        ctx.fix_body(
+                            "pull request body",
+                            &format!("/repos/{repo}/pulls/{n}"),
+                            body,
+                        );
+                    }
+                    if let Some(title) = title {
+                        ctx.fix_title(
+                            "pull request title",
+                            &format!("/repos/{repo}/pulls/{n}"),
+                            title,
+                        );
+                    }
                 }
             }
             if event_name == "pull_request" || event_name == "pull_request_target" {
@@ -409,7 +592,7 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
                             Ok((m, bad_ids)) => {
                                 via_api = true;
                                 msgs = m;
-                                ctx.violations.extend(bad_ids);
+                                ctx.add_identities(bad_ids);
                             }
                             Err(e) => ctx.info.push(format!("PR commits via API failed: {e}")),
                         }
@@ -499,9 +682,15 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
         "issues" => {
             let number = payload.pointer("/issue/number").and_then(|n| n.as_u64());
             let body = payload.pointer("/issue/body").and_then(|s| s.as_str());
-            if let (Some(n), Some(body)) = (number, body) {
+            let title = payload.pointer("/issue/title").and_then(|s| s.as_str());
+            if let Some(n) = number {
                 if !repo.is_empty() {
-                    ctx.fix_body("issue body", &format!("/repos/{repo}/issues/{n}"), body);
+                    if let Some(body) = body {
+                        ctx.fix_body("issue body", &format!("/repos/{repo}/issues/{n}"), body);
+                    }
+                    if let Some(title) = title {
+                        ctx.fix_title("issue title", &format!("/repos/{repo}/issues/{n}"), title);
+                    }
                 }
             }
         }
@@ -516,6 +705,34 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
                         body,
                     );
                 }
+            }
+        }
+        "discussion" => {
+            if let (Some(id), Some(body)) = (
+                payload
+                    .pointer("/discussion/node_id")
+                    .and_then(|s| s.as_str()),
+                payload.pointer("/discussion/body").and_then(|s| s.as_str()),
+            ) {
+                ctx.fix_graphql(
+                    "discussion body",
+                    id,
+                    body,
+                    "mutation($id:ID!,$body:String!){updateDiscussion(input:{discussionId:$id,body:$body}){discussion{id}}}",
+                );
+            }
+        }
+        "discussion_comment" => {
+            if let (Some(id), Some(body)) = (
+                payload.pointer("/comment/node_id").and_then(|s| s.as_str()),
+                payload.pointer("/comment/body").and_then(|s| s.as_str()),
+            ) {
+                ctx.fix_graphql(
+                    "discussion comment",
+                    id,
+                    body,
+                    "mutation($id:ID!,$body:String!){updateDiscussionComment(input:{commentId:$id,body:$body}){comment{id}}}",
+                );
             }
         }
         "release" => {

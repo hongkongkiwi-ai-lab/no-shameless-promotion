@@ -571,6 +571,42 @@ fn re_aider_prefix() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)^(\s*)aider:\s+(.+)$").expect("valid aider prefix regex"))
 }
 
+/// Maps a branch name with a known AI-agent prefix (`claude/fix`, `codex/...`) to its brand.
+pub fn branch_agent(branch: &str) -> Option<BrandHit> {
+    let b = branch.trim();
+    let b = b.strip_prefix("refs/heads/").unwrap_or(b);
+    let (first, _) = b.split_once('/')?;
+    let first = first.to_ascii_lowercase();
+    let (id, label) = match first.as_str() {
+        "claude" => ("anthropic-claude", "Claude Code"),
+        "codex" => ("openai-codex", "OpenAI Codex CLI"),
+        "copilot" => ("github-copilot", "GitHub Copilot"),
+        "cursor" => ("cursor", "Cursor"),
+        "devin" => ("devin", "Devin (Cognition)"),
+        "cline" => ("cline-roo-kilo", "Cline / Roo Code / Kilo Code"),
+        "roo" | "roo-code" => ("cline-roo-kilo", "Cline / Roo Code / Kilo Code"),
+        "aider" => ("aider", "Aider"),
+        "gemini" => ("google-gemini", "Google Gemini / Jules / Antigravity"),
+        "jules" => ("google-gemini", "Google Gemini / Jules / Antigravity"),
+        "windsurf" => ("windsurf", "Windsurf / Codeium"),
+        "openhands" => ("openhands", "OpenHands"),
+        "swe-agent" | "swe" => ("swe-agent", "SWE-Agent"),
+        "qoder" => ("qoder", "Qoder"),
+        "codebuddy" => ("codebuddy", "CodeBuddy"),
+        "droid" => ("droid", "Factory Droid"),
+        "goose" => ("goose", "Goose"),
+        "grok" => ("xai-grok", "xAI / Grok"),
+        "opencode" => ("opencode", "OpenCode"),
+        "replit" => ("replit", "Replit"),
+        "kiro" => ("kiro", "Kiro"),
+        _ => return None,
+    };
+    Some(BrandHit {
+        id: id.to_string(),
+        label: label.to_string(),
+    })
+}
+
 pub fn is_horizontal_rule(line: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| Regex::new(r"^(?:-{3,}|\*{3,}|_{3,})$").expect("valid hr regex"));
@@ -1307,6 +1343,17 @@ mod tests {
             .identity_agent("Claude Dupont", "claude.dupont@gmail.com")
             .is_none());
         assert!(m.identity_agent("Test", "test@example.com").is_none());
+    }
+
+    #[test]
+    fn detects_branch_agent_prefixes() {
+        assert_eq!(branch_agent("claude/fix-bug").unwrap().label, "Claude Code");
+        assert_eq!(
+            branch_agent("refs/heads/codex/feature").unwrap().label,
+            "OpenAI Codex CLI"
+        );
+        assert!(branch_agent("feature/fix-parser").is_none());
+        assert!(branch_agent("claude").is_none());
     }
 
     #[test]

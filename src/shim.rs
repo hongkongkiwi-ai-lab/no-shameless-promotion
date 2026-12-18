@@ -123,6 +123,49 @@ fn os(s: &OsString) -> String {
     s.to_string_lossy().into_owned()
 }
 
+fn git_query(prefix: &[OsString], format: &str, rev: &str) -> Option<String> {
+    let mut cmd = util::real_command("git");
+    cmd.args(prefix);
+    cmd.args(["show", "-s", &format!("--format={format}"), rev]);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn replace_reuse_message(
+    prefix: &[OsString],
+    rev: &str,
+    matcher: &Matcher,
+    out: &mut Vec<OsString>,
+    modified: &mut bool,
+    keep_author: bool,
+) -> bool {
+    let Some(msg) = git_query(prefix, "%B", rev) else {
+        return false;
+    };
+    let cleaned = clean_commit(&msg, matcher).text;
+    if cleaned.trim_end_matches('\n') == msg.trim_end_matches('\n') {
+        return false;
+    }
+    out.push(OsString::from("-m"));
+    out.push(OsString::from(cleaned));
+    if keep_author {
+        if let Some(meta) = git_query(prefix, "%an%x1f%ae%x1f%aI", rev) {
+            let parts: Vec<&str> = meta.trim_end_matches('\n').split('\u{1f}').collect();
+            if parts.len() == 3 {
+                out.push(OsString::from("--author"));
+                out.push(OsString::from(format!("{} <{}>", parts[0], parts[1])));
+                out.push(OsString::from("--date"));
+                out.push(OsString::from(parts[2]));
+            }
+        }
+    }
+    *modified = true;
+    true
+}
+
 // ---------------------------------------------------------------------------
 // git shim
 // ---------------------------------------------------------------------------
@@ -207,17 +250,77 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
         return Ok(unchanged(args));
     }
 
+    let prefix_args: Vec<OsString> = args[..idx].to_vec();
     let mut out: Vec<OsString> = args[..=idx].to_vec();
     let mut temps: Vec<PathBuf> = Vec::new();
     let mut stdin_cache = StdinCache::default();
     let mut j = idx + 1;
     let mut modified = false;
+    let mut saw_amend = false;
+    let mut saw_no_edit = false;
+    let mut saw_message = false;
+    let mut reuse_replaced = false;
+    let reset_author = args.iter().any(|x| os(x) == "--reset-author");
 
     while j < args.len() {
         let a = os(&args[j]);
         if a == "--" {
             out.extend_from_slice(&args[j..]);
             break;
+        }
+        if sub == "commit" && a == "--amend" {
+            saw_amend = true;
+            out.push(args[j].clone());
+            j += 1;
+            continue;
+        }
+        if sub == "commit" && a == "--no-edit" {
+            saw_no_edit = true;
+            out.push(args[j].clone());
+            j += 1;
+            continue;
+        }
+        if sub == "commit" {
+            let reuse = if a == "-C" || a == "--reuse-message" {
+                if j + 1 < args.len() {
+                    Some((
+                        os(&args[j + 1]),
+                        2usize,
+                        args[j].clone(),
+                        Some(args[j + 1].clone()),
+                    ))
+                } else {
+                    None
+                }
+            } else if let Some(rev) = a.strip_prefix("--reuse-message=") {
+                Some((rev.to_string(), 1usize, args[j].clone(), None))
+            } else if a.starts_with("-C") && a.len() > 2 && !a.starts_with("--") {
+                Some((a[2..].to_string(), 1usize, args[j].clone(), None))
+            } else {
+                None
+            };
+            if let Some((rev, consume, orig_flag, orig_val)) = reuse {
+                saw_message = true;
+                let mut candidate: Vec<OsString> = Vec::new();
+                if replace_reuse_message(
+                    &prefix_args,
+                    &rev,
+                    matcher,
+                    &mut candidate,
+                    &mut modified,
+                    !reset_author,
+                ) {
+                    out.extend(candidate);
+                    reuse_replaced = true;
+                } else {
+                    out.push(orig_flag);
+                    if let Some(v) = orig_val {
+                        out.push(v);
+                    }
+                }
+                j += consume;
+                continue;
+            }
         }
 
         // Long flags with optional `=value`
@@ -232,6 +335,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             continue;
         }
         if let Some(rest) = a.strip_prefix("--message=") {
+            saw_message = true;
             let cleaned = clean_commit(rest, matcher).text;
             if cleaned != rest {
                 modified = true;
@@ -241,6 +345,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             continue;
         }
         if a == "--message" && j + 1 < args.len() {
+            saw_message = true;
             let raw = os(&args[j + 1]);
             let cleaned = clean_commit(&raw, matcher).text;
             if cleaned != raw {
@@ -252,6 +357,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             continue;
         }
         if let Some(rest) = a.strip_prefix("--file=") {
+            saw_message = true;
             let (val, consumed, temp) = sanitize_body_file(
                 rest,
                 cwd_base.as_deref(),
@@ -270,6 +376,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             continue;
         }
         if a == "--file" && j + 1 < args.len() {
+            saw_message = true;
             let raw = os(&args[j + 1]);
             let (val, _consumed, temp) = sanitize_body_file(
                 &raw,
@@ -287,6 +394,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             continue;
         }
         if let Some(rest) = a.strip_prefix("--trailer=") {
+            saw_message = true;
             let cleaned = clean_commit(rest, matcher).text;
             let cleaned = cleaned.trim().to_string();
             if cleaned.is_empty() {
@@ -302,6 +410,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             continue;
         }
         if a == "--trailer" && j + 1 < args.len() {
+            saw_message = true;
             let raw = os(&args[j + 1]);
             let cleaned = clean_commit(&raw, matcher).text.trim().to_string();
             if cleaned.is_empty() {
@@ -330,6 +439,7 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
             while ci < chars.len() {
                 let c = chars[ci];
                 if c == 'm' || c == 'F' {
+                    saw_message = true;
                     kept.push(c);
                     let rest: String = chars[ci + 1..].iter().collect();
                     let (raw_val, attached) = if !rest.is_empty() {
@@ -413,6 +523,23 @@ fn rewrite_git(args: Vec<OsString>, cfg: &Config, matcher: &Matcher) -> Result<S
         out.push(args[j].clone());
         j += 1;
     }
+
+    if sub == "commit" && saw_amend && saw_no_edit && !saw_message && !reuse_replaced {
+        if let Some(msg) = git_query(&prefix_args, "%B", "HEAD") {
+            let cleaned = clean_commit(&msg, matcher).text;
+            if cleaned.trim_end_matches('\n') != msg.trim_end_matches('\n') {
+                let temp = util::unique_temp_file("amend", &cleaned)?;
+                temps.push(temp.clone());
+                let mut filtered: Vec<OsString> =
+                    out.into_iter().filter(|x| os(x) != "--no-edit").collect();
+                filtered.push(OsString::from("-F"));
+                filtered.push(temp.into_os_string());
+                out = filtered;
+                modified = true;
+            }
+        }
+    }
+    let _ = modified;
 
     Ok(ShimExec {
         tool: "git".to_string(),
@@ -758,6 +885,55 @@ fn rewrite_api_args(
             let kl = key.to_lowercase();
             let is_body = JSON_BODY_KEYS.contains(&kl.as_str());
             let is_message = JSON_MESSAGE_KEYS.contains(&kl.as_str());
+            let is_json_container = matches!(kl.as_str(), "variables" | "input" | "payload");
+            if is_json_container {
+                let mut raw_val = value.clone();
+                let mut from_stdin = false;
+                let mut from_file = false;
+                if typed {
+                    if let Some(file) = value.strip_prefix('@') {
+                        if file == "-" {
+                            raw_val = stdin_cache.read()?;
+                            *modified = true;
+                            from_stdin = true;
+                        } else if let Ok(content) = fs::read_to_string(file) {
+                            raw_val = content;
+                            from_file = true;
+                        }
+                    }
+                }
+                let (final_text, changed_json) =
+                    match serde_json::from_str::<serde_json::Value>(&raw_val) {
+                        Ok(mut v) => {
+                            let changed = sanitize_json_value(&mut v, matcher);
+                            (
+                                serde_json::to_string(&v).unwrap_or_else(|_| raw_val.clone()),
+                                changed,
+                            )
+                        }
+                        Err(_) => (raw_val.clone(), false),
+                    };
+                let should_rewrite =
+                    changed_json || from_stdin || (from_file && final_text != raw_val);
+                if should_rewrite {
+                    *modified = true;
+                    out.push(OsString::from(flag.clone()));
+                    if typed && (from_stdin || from_file) {
+                        let temp = util::unique_temp_file("api-json", &final_text)?;
+                        temps.push(temp.clone());
+                        out.push(OsString::from(format!("{key}=@{}", temp.display())));
+                    } else {
+                        out.push(OsString::from(format!("{key}={final_text}")));
+                    }
+                } else {
+                    out.push(args[j].clone());
+                    if consumed_next {
+                        out.push(args[j + 1].clone());
+                    }
+                }
+                j += if consumed_next { 2 } else { 1 };
+                continue;
+            }
             if is_body || is_message {
                 let mut raw_val = value.clone();
                 let mut used_stdin_file = false;
@@ -1270,6 +1446,35 @@ mod tests {
             .collect();
         let idx = strings.iter().position(|s| s == "-m").unwrap();
         assert_eq!(strings[idx + 1], "Comment");
+    }
+
+    #[test]
+    fn gh_rewrites_graphql_variables() {
+        let m = matcher();
+        let mut modded = false;
+        let p = rewrite_api_args(
+            &osvec(&[
+                "api",
+                "graphql",
+                "-F",
+                r#"variables={"input":{"body":"Body\n\nGenerated with Codebuff"}}"#,
+            ]),
+            1,
+            &m,
+            &mut Vec::new(),
+            &mut StdinCache::default(),
+            &mut modded,
+        )
+        .unwrap();
+        let strings: Vec<String> = p.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert!(modded);
+        let val = strings
+            .iter()
+            .find(|s| s.starts_with("variables="))
+            .unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(val.strip_prefix("variables=").unwrap()).unwrap();
+        assert_eq!(v["input"]["body"], "Body");
     }
 
     #[test]

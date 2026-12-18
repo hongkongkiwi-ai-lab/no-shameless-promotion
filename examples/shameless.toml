@@ -1,0 +1,11 @@
+# Example repository-level config; commit as `.shameless.toml` at repo root.
+# Layers over ~/.config/shameless/config.toml (scalars override, lists append).
+mode = "attribution"
+pre_push = "block"
+branch_names = "block"
+check_identities = "warn"
+
+# Team-specific vendor additions
+extra_brands = ["AcmeAI"]
+extra_patterns = ["(?i)^promo:"]
+ignore_patterns = ["^Co-authored-by: Real Vendor Migration Bot$"]

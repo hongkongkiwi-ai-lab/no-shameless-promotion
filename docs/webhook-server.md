@@ -65,3 +65,10 @@ A body is edited only if the filter finds attribution constructs. The resulting 
 - Tokens and secrets are never printed.
 - Run behind TLS; bind to loopback and reverse-proxy if possible.
 - With `--dry-run`, no GitHub API writes occur.
+
+
+## GitLab webhooks
+
+`shameless serve` auto-detects GitLab events via `X-Gitlab-Event`. Configure the webhook secret token and send it as `X-Gitlab-Token`; set `SHAMELESS_GITLAB_TOKEN` (or `GITLAB_TOKEN`) to a token with API write access. Supported events: `Merge Request Hook` (description/title), `Issue Hook` (description/title), and `Note Hook` on merge requests/issues (note body). Override the API base with `SHAMELESS_GITLAB_API_URL` (default `https://gitlab.com/api/v4`).
+
+GitHub token resolution also supports `SHAMELESS_GITHUB_TOKEN_FILE` and `SHAMELESS_GITHUB_TOKEN_CMD`, useful for GitHub App installation-token helpers.

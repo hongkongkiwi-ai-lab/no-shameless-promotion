@@ -110,6 +110,8 @@ Also caught:
 - `commit-msg` runs `shameless hook commit-msg` on the message file.
 - `pre-push` scans commits being pushed; default `pre_push = "block"` exits non-zero and prints the offending lines. Configure `"warn"` or `"off"`.
 - Installs a global `core.hooksPath` pointing at `~/.config/shameless/hooks`, but **does not hide repo hooks**: generated wrappers exist for every local hook name and chain `.git/hooks/<hook>`, plus any previous global hooks path saved in state.
+- For repos that set their own `core.hooksPath` (Husky, lefthook, etc.), run `shameless install --repo` inside the repo. It resolves the repo's effective hooks directory (`git rev-parse --git-path hooks`), preserves existing hooks under `.shameless-prev/`, and chains them; `shameless uninstall --repo` removes only our hooks and restores the originals.
+- `pre-push` also checks push branch names (`branch_names = "warn"|"block"|"off"`, default `warn`) and known AI bot author/committer identities (`check_identities = "block"|"warn"|"off"`, default `block`).
 - Uninstall restores the previous `core.hooksPath` (or unsets it) and removes wrappers.
 - Bypass once: `git push --no-verify`, `git commit --no-verify`, or `SHAMELESS_SKIP=1`.
 
@@ -119,8 +121,8 @@ Limitations: repositories with their own local `core.hooksPath` (e.g. Husky) ove
 
 `shameless install` places symlinks to the binary in `~/.config/shameless/shims/{git,gh,glab}` and prepends that directory to your shell PATH.
 
-- `git` shim: rewrites `git commit` / `merge` / `commit-tree` message arguments (`-m`, `-F`, `--message`, `--file`, `--trailer`), including combined short flags (`-am`). `-F -` stdin is consumed and passed via a temporary file. `strip_no_verify = true` in config removes `--no-verify` from `git commit`.
-- `gh` shim: rewrites `pr create|edit|comment|review|merge`, `issue create|edit|comment`, `release create|edit`, plus `gh api` fields (`-f`/`-F`/`--field`/`--raw-field` for `body`/`description`/`comment`/`notes`) and `--input` JSON payloads. `--body-file -` stdin is handled.
+- `git` shim: rewrites `git commit` / `merge` / `commit-tree` message arguments (`-m`, `-F`, `--message`, `--file`, `--trailer`), including combined short flags (`-am`), `-C <dir>`-relative message files, `--amend --no-edit`, and `-C`/`--reuse-message` (preserving author/date). `-F -` stdin is consumed and passed via a temporary file. `strip_no_verify = true` in config removes `--no-verify` from `git commit`.
+- `gh` shim: rewrites `pr create|edit|comment|review|merge`, `issue create|edit|comment`, `release create|edit`, plus `gh api` fields (`-f`/`-F`/`--field`/`--raw-field` for `body`/`description`/`comment`/`notes`, and JSON containers `variables`/`input`/`payload`) and `--input` JSON payloads. `--body-file -` stdin is handled.
 - `glab` shim: rewrites MR/issue descriptions, notes/comments, and `glab api` payloads.
 - All shims pass through untouched when no rewrite applies and resolve the real binary from PATH, skipping their own symlink.
 
@@ -158,7 +160,7 @@ Harnesses without an external hook system remain covered by their config switch,
 - **OpenCode**: plugin API hooks exist (`tool.execute.before`), but upstream reports arg mutations not reliably propagated; shims/filters/webhook cover outputs.
 - **Grok Build**: Terminal UI hooks (`~/.grok/hooks`) are documented as allow/deny only (no arg rewrite); it also reads Claude-compatible hooks. Shims/filters/native coverage remain primary.
 - **Goose**: Open Plugins hooks can block but do not document argument rewriting; shims/filters/webhook cover outputs.
-- **Git hooks**: wrappers exist for every standard local hook name so repo-owned hooks still chain. Pre-push scans commit messages, annotated tag messages, **and known AI bot author/committer identities**.
+- **Git hooks**: wrappers exist for every standard local hook name so repo-owned hooks still chain. Pre-push scans commit messages, annotated tag messages, known AI bot author/committer identities, and AI-agent branch prefixes. `shameless install --repo` handles repos with local `core.hooksPath` (Husky/lefthook).
 
 ### Doctor
 
@@ -181,7 +183,7 @@ Harnesses without an external hook system remain covered by their config switch,
 ## CLI reference
 
 ```text
-shameless scan [FILE...] [--commits RANGE] [--kind commit|body] [--json] [--quiet] [--aggressive]
+shameless scan [FILE...] [--commits RANGE | --branch NAME | --title TEXT] [--kind commit|body] [--json] [--quiet] [--aggressive]
 shameless agents [--all] [--json]
 shameless filter [FILE] [--kind commit|body] [--report] [--aggressive]
 shameless hook commit-msg <FILE>
@@ -189,16 +191,20 @@ shameless hook pre-push <REMOTE> <URL>
 shameless hook pretooluse --protocol <claude|codex|gemini|antigravity|cursor|copilot|qoder|codebuddy|devin|droid>
 shameless hook session-start --protocol <...>
 shameless doctor [--fix] [--dry-run] [--json]
-shameless install [--dry-run] [--no-hooks] [--no-shims] [--no-shell] [--native-hooks]
-shameless uninstall [--dry-run]
+shameless install [--dry-run] [--no-hooks] [--no-shims] [--no-shell] [--native-hooks] [--repo]
+shameless uninstall [--dry-run] [--repo]
 shameless init [sh|bash|zsh|fish|powershell|cmd]
 shameless rules [--json]
 shameless serve [--host 127.0.0.1] [--port 8787] [--path /webhook]
 shameless mcp-proxy -- <command> [args...]
 shameless action [--dry-run] [--no-fix]
+shameless github-audit --repo OWNER/NAME [--fix] [--dry-run] [--limit N]
+shameless rewrite [--range REV-RANGE|--all] [--dry-run]
 ```
 
-- `scan` exits `1` when it finds attribution (CI-friendly), `0` when clean. `--commits` scans a git revision range.
+- `scan` exits `1` when it finds attribution (CI-friendly), `0` when clean. `--commits` scans a git revision range; `--branch` checks AI-agent branch prefixes; `--title` scans PR/issue titles.
+- `rewrite` cleans existing local commit messages with `git filter-branch --msg-filter` (backups under `refs/original/`); defaults to `@{upstream}..HEAD` when upstream exists, otherwise pass `--range` (or `--range --all`). `--dry-run` only reports.
+- `github-audit` scans existing GitHub PRs, issues, comments, PR reviews/review comments, releases, and Discussions via GraphQL; `--fix` updates them through the API.
 - `filter` writes the cleaned text to stdout; `--report` prints removed lines to stderr.
 - `shameless shim <git|gh|glab> ...` is the internal shim entrypoint; normal use is via the symlinks.
 
@@ -206,9 +212,13 @@ shameless action [--dry-run] [--no-fix]
 
 `shameless install` creates `~/.config/shameless/config.toml` if absent. Override path with `SHAMELESS_CONFIG`.
 
+Each repo can commit a `.shameless.toml` at its root (or nearest ancestor inside the repo). It layers over user config: scalar fields override when present; `extra_brands`, `extra_domains`, `extra_patterns`, and `ignore_patterns` append.
+
 ```toml
 mode = "attribution"      # "aggressive" also strips any line mentioning a known vendor
 pre_push = "block"        # "block" | "warn" | "off"
+branch_names = "warn"     # "warn" | "block" | "off"  (claude/, codex/, ... branch prefixes)
+check_identities = "block" # "block" | "warn" | "off" (known AI bot author/committer)
 strip_no_verify = false   # true: git shim removes --no-verify from `git commit`
 
 extra_brands = []         # e.g. ["AcmeAI"]
@@ -255,13 +265,13 @@ jobs:
   shameless:
     runs-on: ubuntu-latest
     steps:
-      - uses: your-org/no-shameless-promotion@main
+      - uses: hongkongkiwi-ai-lab/no-shameless-promotion@v0.1.0
         with:
           github_token: ${{ github.token }}
           fix_body: 'true'
 ```
 
-- `action` handles `push` (payload commits + Compare API for full ranges), `pull_request`/`pull_request_target` (body auto-fix + PR commits via API or local git range), `issues`, `issue_comment`, `pull_request_review`, `pull_request_review_comment`, `commit_comment`, and `release` (review bodies use `PUT`; everything else `PATCH`).
+- `action` handles `push` (payload commits + Compare API for full ranges), `pull_request`/`pull_request_target` (body/title auto-fix + PR commits via API or local git range + branch-name check), `issues` (body/title), `issue_comment`, `pull_request_review`, `pull_request_review_comment`, `commit_comment`, `release`, `discussion`, and `discussion_comment` (GraphQL; `updateDiscussion`/`updateDiscussionComment`). Review bodies use `PUT`; everything else `PATCH`, except GraphQL.
 - Bodies are PATCHed clean when the token has write permission; otherwise they fail the check.
 - Commit messages cannot be rewritten server-side without force-pushing; tainted commits fail the check (add it as a required status check / protect branches). Local hooks/shims prevent them at creation.
 - `fix_body: 'false'` or `--no-fix` disables body edits; `--dry-run` logs planned actions.
@@ -270,7 +280,9 @@ Sample workflow: [`examples/workflows/shameless.yml`](examples/workflows/shamele
 
 ## Webhook server
 
-For org-wide coverage of issues, PRs, comments, reviews, and releases (and cloud agents), run `shameless serve`. It verifies `X-Hub-Signature-256` (HMAC-SHA256), maps the event to the right GitHub API endpoint, sanitizes the body, and PATCHes/PUTs it back. Details and token scopes: [`docs/webhook-server.md`](docs/webhook-server.md).
+For org-wide coverage of issues, PRs, comments, reviews, releases, and Discussions (and cloud agents), run `shameless serve`. It verifies GitHub `X-Hub-Signature-256` (HMAC-SHA256) and GitLab `X-Gitlab-Token`, maps events to the right GitHub/GitLab API endpoint, sanitizes body/title, and updates it (PATCH/PUT for GitHub, PUT for GitLab, GraphQL for Discussions). Details and token scopes: [`docs/webhook-server.md`](docs/webhook-server.md).
+
+Token resolution supports `SHAMELESS_GITHUB_TOKEN_FILE` and `SHAMELESS_GITHUB_TOKEN_CMD` (for GitHub App installation-token helpers), plus `SHAMELESS_GITLAB_TOKEN`/`GITLAB_TOKEN` for GitLab. Deployment examples: [`examples/docker-compose.webhook.yml`](examples/docker-compose.webhook.yml), [`examples/shameless-webhook.service`](examples/shameless-webhook.service).
 
 ## MCP proxy
 
@@ -300,10 +312,11 @@ The proxy sanitizes `tools/call` arguments for issue/PR/comment/review/release t
 ## Security notes
 
 - Local shims/hooks are bypassable by adversarial tools (absolute paths, libgit2, direct HTTP). The remote webhook/Action layer is the enforcement backstop.
-- Webhook requests are rejected unless the HMAC signature matches; `--allow-unsigned` is for local testing only. Tokens are read from environment variables and never logged.
+- GitHub webhook requests are rejected unless the HMAC signature matches; GitLab requests require matching `X-Gitlab-Token`. `--allow-unsigned` is for local testing only. Tokens are read from environment variables or token file/command helpers and never logged.
 - Doctor `--fix` and `install --native-hooks` back up modified config files to `*.shameless.bak`; managed/enterprise policy files are not touched. JSONC files are rewritten as pretty JSON with the backup preserving comments.
 - Native hook permission behavior is protocol-specific: Codex requires `permissionDecision: "allow"` with `updatedInput`; Cursor uses `permission: "allow"` + `updated_input`; Claude/Qoder/Devin/Droid omit `permissionDecision` and rely on documented `updatedInput` merging (Droid hook config sets `preserveRiskLevel: true`); CodeBuddy uses `modifiedInput`; Gemini/Antigravity merge replacement args without bypassing permission checks; Copilot returns `modifiedArgs` without a permission override. Codex hooks must be trusted via `/hooks` (or `--dangerously-bypass-hook-trust` in automation). Cursor/Copilot cloud agents load only repo/team hooks, not user-level hooks.
-- Shameless never pushes, rewrites history, or edits existing remote commits. Use `shameless scan --commits` to audit history; history rewriting is intentionally left to `git filter-repo`/rebase.
+- Shameless never pushes or edits existing remote commit messages. `shameless rewrite` rewrites **local** history only (`git filter-branch`, backup refs under `refs/original/`); `github-audit --fix` edits PR/issue/comment/review/release/discussion text, not commit history.
+- Webhook/Action/audit tokens are never logged; GitHub token file/command helpers are read at invocation time.
 
 ## Development
 

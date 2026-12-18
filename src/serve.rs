@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::filter::clean_body;
+use crate::filter::{clean_body, clean_title};
 use crate::rules::Matcher;
 use anyhow::{anyhow, Result};
 use hmac::{Hmac, Mac};
@@ -27,6 +27,18 @@ pub struct Edit {
     pub method: String,
     pub api_path: String,
     pub body: String,
+    pub title: Option<String>,
+    pub graphql_query: Option<String>,
+    pub graphql_variables: Option<Value>,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitlabEdit {
+    pub method: String,
+    pub api_path: String,
+    pub body: Option<String>,
+    pub title: Option<String>,
     pub description: String,
 }
 
@@ -98,6 +110,9 @@ fn push_edit(
         method: method.to_string(),
         api_path: format!("/repos/{repo}/{api_path_suffix}"),
         body: cleaned.text,
+        title: None,
+        graphql_query: None,
+        graphql_variables: None,
         description: format!(
             "{} (removed {} attribution line(s))",
             what,
@@ -105,6 +120,74 @@ fn push_edit(
         ),
     });
 }
+
+fn push_body_title_edit(
+    edits: &mut Vec<Edit>,
+    repo: &str,
+    api_path_suffix: &str,
+    body: Option<&str>,
+    title: Option<&str>,
+    what: &str,
+    matcher: &Matcher,
+) {
+    let cleaned_body = body.map(|b| clean_body(b, matcher));
+    let cleaned_title = title.and_then(|t| clean_title(t, matcher));
+    let body_changed = cleaned_body.as_ref().map(|c| c.changed()).unwrap_or(false);
+    if !body_changed && cleaned_title.is_none() {
+        return;
+    }
+    let removed = cleaned_body.as_ref().map(|c| c.removed.len()).unwrap_or(0);
+    let new_body = match cleaned_body {
+        Some(c) if c.changed() => c.text,
+        _ => body.unwrap_or("").to_string(),
+    };
+    let mut parts = Vec::new();
+    if body_changed {
+        parts.push(format!("{removed} body line(s)"));
+    }
+    if cleaned_title.is_some() {
+        parts.push("title".to_string());
+    }
+    edits.push(Edit {
+        method: "PATCH".to_string(),
+        api_path: format!("/repos/{repo}/{api_path_suffix}"),
+        body: new_body,
+        title: cleaned_title,
+        graphql_query: None,
+        graphql_variables: None,
+        description: format!("{} (removed {})", what, parts.join(", ")),
+    });
+}
+
+fn push_graphql_edit(
+    edits: &mut Vec<Edit>,
+    node_id: &str,
+    body: &str,
+    what: &str,
+    query: &str,
+    matcher: &Matcher,
+) {
+    let cleaned = clean_body(body, matcher);
+    if !cleaned.changed() {
+        return;
+    }
+    edits.push(Edit {
+        method: "GRAPHQL".to_string(),
+        api_path: "/graphql".to_string(),
+        body: cleaned.text.clone(),
+        title: None,
+        graphql_query: Some(query.to_string()),
+        graphql_variables: Some(serde_json::json!({ "id": node_id, "body": cleaned.text })),
+        description: format!(
+            "{} (removed {} attribution line(s))",
+            what,
+            cleaned.removed.len()
+        ),
+    });
+}
+
+const UPDATE_DISCUSSION: &str = "mutation($id:ID!,$body:String!){updateDiscussion(input:{discussionId:$id,body:$body}){discussion{id}}}";
+const UPDATE_DISCUSSION_COMMENT: &str = "mutation($id:ID!,$body:String!){updateDiscussionComment(input:{commentId:$id,body:$body}){comment{id}}}";
 
 pub fn plan_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec<Edit> {
     let mut edits = Vec::new();
@@ -121,30 +204,34 @@ pub fn plan_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec<Edit> 
             let body = payload
                 .pointer("/pull_request/body")
                 .and_then(|b| b.as_str());
-            if let (Some(n), Some(body)) = (number, body) {
-                push_edit(
+            let title = payload
+                .pointer("/pull_request/title")
+                .and_then(|b| b.as_str());
+            if let Some(n) = number {
+                push_body_title_edit(
                     &mut edits,
                     &repo,
                     &format!("pulls/{n}"),
                     body,
-                    "pull request body",
+                    title,
+                    "pull request",
                     matcher,
-                    "PATCH",
                 );
             }
         }
         "issues" => {
             let number = payload.pointer("/issue/number").and_then(|n| n.as_u64());
             let body = payload.pointer("/issue/body").and_then(|b| b.as_str());
-            if let (Some(n), Some(body)) = (number, body) {
-                push_edit(
+            let title = payload.pointer("/issue/title").and_then(|b| b.as_str());
+            if let Some(n) = number {
+                push_body_title_edit(
                     &mut edits,
                     &repo,
                     &format!("issues/{n}"),
                     body,
-                    "issue body",
+                    title,
+                    "issue",
                     matcher,
-                    "PATCH",
                 );
             }
         }
@@ -211,6 +298,38 @@ pub fn plan_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec<Edit> 
                 );
             }
         }
+        "discussion" => {
+            if let (Some(id), Some(body)) = (
+                payload
+                    .pointer("/discussion/node_id")
+                    .and_then(|v| v.as_str()),
+                payload.pointer("/discussion/body").and_then(|v| v.as_str()),
+            ) {
+                push_graphql_edit(
+                    &mut edits,
+                    id,
+                    body,
+                    "discussion body",
+                    UPDATE_DISCUSSION,
+                    matcher,
+                );
+            }
+        }
+        "discussion_comment" => {
+            if let (Some(id), Some(body)) = (
+                payload.pointer("/comment/node_id").and_then(|v| v.as_str()),
+                payload.pointer("/comment/body").and_then(|v| v.as_str()),
+            ) {
+                push_graphql_edit(
+                    &mut edits,
+                    id,
+                    body,
+                    "discussion comment",
+                    UPDATE_DISCUSSION_COMMENT,
+                    matcher,
+                );
+            }
+        }
         "release" => {
             let id = payload.pointer("/release/id").and_then(|n| n.as_u64());
             let body = payload.pointer("/release/body").and_then(|b| b.as_str());
@@ -231,7 +350,173 @@ pub fn plan_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec<Edit> 
     edits
 }
 
-fn patch_body(api_base: &str, token: &str, method: &str, api_path: &str, body: &str) -> Result<()> {
+pub fn plan_gitlab_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec<GitlabEdit> {
+    let mut edits = Vec::new();
+    let Some(project_id) = payload.pointer("/project/id").and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+    }) else {
+        return edits;
+    };
+    let clean_fields = |body: Option<&str>,
+                        title: Option<&str>|
+     -> Option<(Option<String>, Option<String>, usize)> {
+        let mut new_body = None;
+        let mut new_title = None;
+        let mut removed = 0usize;
+        if let Some(b) = body {
+            let c = clean_body(b, matcher);
+            if c.changed() && !c.text.trim().is_empty() {
+                removed += c.removed.len();
+                new_body = Some(c.text);
+            }
+        }
+        if let Some(t) = title {
+            if let Some(c) = clean_title(t, matcher) {
+                removed += 1;
+                new_title = Some(c);
+            }
+        }
+        if new_body.is_none() && new_title.is_none() {
+            None
+        } else {
+            Some((new_body, new_title, removed))
+        }
+    };
+    match event {
+        "Merge Request Hook" | "Issue Hook" => {
+            let (kind, label) = if event == "Merge Request Hook" {
+                ("merge_requests", "merge request")
+            } else {
+                ("issues", "issue")
+            };
+            let iid = payload
+                .pointer("/object_attributes/iid")
+                .and_then(|v| v.as_u64());
+            let body = payload
+                .pointer("/object_attributes/description")
+                .and_then(|v| v.as_str());
+            let title = payload
+                .pointer("/object_attributes/title")
+                .and_then(|v| v.as_str());
+            if let (Some(iid), Some((new_body, new_title, removed))) =
+                (iid, clean_fields(body, title))
+            {
+                edits.push(GitlabEdit {
+                    method: "PUT".to_string(),
+                    api_path: format!("/projects/{project_id}/{kind}/{iid}"),
+                    body: new_body,
+                    title: new_title,
+                    description: format!("{label} (removed {removed} attribution item(s))"),
+                });
+            }
+        }
+        "Note Hook" => {
+            let attrs = payload.get("object_attributes");
+            let note = attrs.and_then(|a| a.get("note")).and_then(|v| v.as_str());
+            let note_id = attrs.and_then(|a| a.get("id")).and_then(|v| v.as_u64());
+            let noteable_type = attrs
+                .and_then(|a| a.get("noteable_type"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let iid = attrs
+                .and_then(|a| a.get("noteable_iid"))
+                .and_then(|v| v.as_u64())
+                .or_else(|| {
+                    payload
+                        .pointer("/merge_request/iid")
+                        .and_then(|v| v.as_u64())
+                })
+                .or_else(|| payload.pointer("/issue/iid").and_then(|v| v.as_u64()));
+            if let (Some(note), Some(note_id), Some(iid)) = (note, note_id, iid) {
+                if let Some((new_body, _new_title, removed)) = clean_fields(Some(note), None) {
+                    let path = match noteable_type {
+                        "MergeRequest" => {
+                            format!("/projects/{project_id}/merge_requests/{iid}/notes/{note_id}")
+                        }
+                        "Issue" => format!("/projects/{project_id}/issues/{iid}/notes/{note_id}"),
+                        _ => String::new(),
+                    };
+                    if !path.is_empty() {
+                        edits.push(GitlabEdit {
+                            method: "PUT".to_string(),
+                            api_path: path,
+                            body: new_body,
+                            title: None,
+                            description: format!(
+                                "{} note (removed {removed} attribution line(s))",
+                                noteable_type.to_lowercase()
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    edits
+}
+
+fn gitlab_patch(api_base: &str, token: &str, edit: &GitlabEdit) -> Result<()> {
+    let url = format!("{}{}", api_base.trim_end_matches('/'), edit.api_path);
+    let mut payload = serde_json::Map::new();
+    if let Some(b) = &edit.body {
+        let field = if edit.api_path.contains("/notes/") || edit.api_path.contains("/comments/") {
+            "body"
+        } else {
+            "description"
+        };
+        payload.insert(field.to_string(), Value::String(b.clone()));
+    }
+    if let Some(t) = &edit.title {
+        payload.insert("title".to_string(), Value::String(t.clone()));
+    }
+    let req = ureq::request(&edit.method, &url)
+        .set("PRIVATE-TOKEN", token)
+        .set("User-Agent", "shameless");
+    match req.send_json(Value::Object(payload)) {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Err(anyhow!(
+                "GitLab API {} {} -> {}: {}",
+                edit.method,
+                edit.api_path,
+                code,
+                text.chars().take(300).collect::<String>()
+            ))
+        }
+        Err(e) => Err(anyhow!(
+            "GitLab API {} {} failed: {}",
+            edit.method,
+            edit.api_path,
+            e
+        )),
+    }
+}
+
+fn graphql_url(api_base: &str) -> String {
+    if let Ok(url) = env::var("SHAMELESS_GITHUB_GRAPHQL_URL") {
+        if !url.trim().is_empty() {
+            return url;
+        }
+    }
+    let base = api_base.trim_end_matches('/');
+    if let Some(prefix) = base.strip_suffix("/api/v3") {
+        format!("{prefix}/api/graphql")
+    } else {
+        format!("{base}/graphql")
+    }
+}
+
+fn patch_body(
+    api_base: &str,
+    token: &str,
+    method: &str,
+    api_path: &str,
+    body: &str,
+    title: Option<&str>,
+) -> Result<()> {
     let url = format!("{}{}", api_base.trim_end_matches('/'), api_path);
     let auth = format!("Bearer {}", token);
     let req = ureq::request(method, &url)
@@ -239,7 +524,11 @@ fn patch_body(api_base: &str, token: &str, method: &str, api_path: &str, body: &
         .set("Accept", "application/vnd.github+json")
         .set("X-GitHub-Api-Version", "2022-11-28")
         .set("User-Agent", "shameless");
-    match req.send_json(serde_json::json!({ "body": body })) {
+    let mut payload = serde_json::json!({ "body": body });
+    if let Some(t) = title {
+        payload["title"] = serde_json::json!(t);
+    }
+    match req.send_json(payload) {
         Ok(_) => Ok(()),
         Err(ureq::Error::Status(code, resp)) => {
             let text = resp.into_string().unwrap_or_default();
@@ -252,6 +541,28 @@ fn patch_body(api_base: &str, token: &str, method: &str, api_path: &str, body: &
             ))
         }
         Err(e) => Err(anyhow!("{} {} failed: {}", method, api_path, e)),
+    }
+}
+
+fn graphql_request(api_base: &str, token: &str, query: &str, variables: &Value) -> Result<()> {
+    let url = graphql_url(api_base);
+    let auth = format!("Bearer {}", token);
+    let req = ureq::request("POST", &url)
+        .set("Authorization", &auth)
+        .set("Accept", "application/json")
+        .set("User-Agent", "shameless");
+    match req.send_json(serde_json::json!({ "query": query, "variables": variables })) {
+        Ok(_) => Ok(()),
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Err(anyhow!(
+                "GraphQL {} -> {}: {}",
+                url,
+                code,
+                text.chars().take(300).collect::<String>()
+            ))
+        }
+        Err(e) => Err(anyhow!("GraphQL {} failed: {}", url, e)),
     }
 }
 
@@ -276,17 +587,22 @@ pub fn run(opts: &ServeOptions) -> Result<i32> {
     }
     let token = env::var(&opts.token_env)
         .ok()
-        .or_else(|| env::var("GITHUB_TOKEN").ok())
-        .or_else(|| env::var("INPUT_GITHUB_TOKEN").ok())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(crate::action::resolve_token);
+    let gitlab_token = env::var("SHAMELESS_GITLAB_TOKEN")
+        .ok()
+        .or_else(|| env::var("GITLAB_TOKEN").ok())
         .filter(|s| !s.trim().is_empty());
-    if token.is_none() && !opts.dry_run {
+    if token.is_none() && gitlab_token.is_none() && !opts.dry_run {
         return Err(anyhow!(
-            "GitHub token missing: set ${} (or GITHUB_TOKEN), or use --dry-run",
+            "GitHub/GitLab token missing: set ${} (or GITHUB_TOKEN), or SHAMELESS_GITLAB_TOKEN/GITLAB_TOKEN, or use --dry-run",
             opts.token_env
         ));
     }
     let api_base = env::var("SHAMELESS_GITHUB_API_URL")
         .unwrap_or_else(|_| "https://api.github.com".to_string());
+    let gitlab_api_base = env::var("SHAMELESS_GITLAB_API_URL")
+        .unwrap_or_else(|_| "https://gitlab.com/api/v4".to_string());
 
     let cfg = Config::load_best_effort();
     let matcher = Matcher::new(&cfg)?;
@@ -317,9 +633,18 @@ pub fn run(opts: &ServeOptions) -> Result<i32> {
             respond_text(request, 404, r#"{"error":"not found"}"#.to_string());
             continue;
         }
-        let event = header(&request, "X-GitHub-Event").unwrap_or_default();
-        let delivery = header(&request, "X-GitHub-Delivery").unwrap_or_default();
+        let gitlab_event = header(&request, "X-Gitlab-Event");
+        let is_gitlab = gitlab_event.is_some();
+        let event = if let Some(ev) = &gitlab_event {
+            ev.clone()
+        } else {
+            header(&request, "X-GitHub-Event").unwrap_or_default()
+        };
+        let delivery = header(&request, "X-GitHub-Delivery")
+            .or_else(|| header(&request, "X-Gitlab-Event-UUID"))
+            .unwrap_or_default();
         let sig = header(&request, "X-Hub-Signature-256").unwrap_or_default();
+        let gitlab_token_header = header(&request, "X-Gitlab-Token").unwrap_or_default();
 
         let mut body = Vec::new();
         let read_res = request
@@ -335,9 +660,14 @@ pub fn run(opts: &ServeOptions) -> Result<i32> {
             continue;
         }
         if let Some(secret) = &secret {
-            if !verify_signature(secret, &body, &sig) {
+            let ok = if is_gitlab {
+                constant_time_eq(secret.as_bytes(), gitlab_token_header.as_bytes())
+            } else {
+                verify_signature(secret, &body, &sig)
+            };
+            if !ok {
                 eprintln!(
-                    "[webhook] {} signature verification failed (delivery={})",
+                    "[webhook] {} signature/token verification failed (delivery={})",
                     event, delivery
                 );
                 respond_text(request, 401, r#"{"error":"invalid signature"}"#.to_string());
@@ -359,6 +689,60 @@ pub fn run(opts: &ServeOptions) -> Result<i32> {
             }
         };
 
+        if is_gitlab {
+            let gedits = plan_gitlab_edits(&event, &payload, &matcher);
+            if gedits.is_empty() {
+                respond_text(request, 200, r#"{"ok":true,"edits":0}"#.to_string());
+                continue;
+            }
+            let mut patched = 0usize;
+            let mut errors: Vec<String> = Vec::new();
+            for edit in &gedits {
+                if opts.dry_run {
+                    println!(
+                        "[webhook][dry-run] provider=gitlab event={} delivery={} {} {} — {}",
+                        event, delivery, edit.method, edit.api_path, edit.description
+                    );
+                    patched += 1;
+                    continue;
+                }
+                let Some(token) = &gitlab_token else {
+                    errors.push("missing GitLab token".to_string());
+                    break;
+                };
+                match gitlab_patch(&gitlab_api_base, token, edit) {
+                    Ok(()) => {
+                        println!(
+                            "[webhook] provider=gitlab event={} delivery={} {} {} — {}",
+                            event, delivery, edit.method, edit.api_path, edit.description
+                        );
+                        patched += 1;
+                    }
+                    Err(e) => errors.push(format!("{}: {}", edit.api_path, e)),
+                }
+            }
+            if errors.is_empty() {
+                respond_text(
+                    request,
+                    200,
+                    format!(r#"{{"ok":true,"edits":{}}}"#, patched),
+                );
+            } else {
+                for e in &errors {
+                    eprintln!("[webhook] error: {e}");
+                }
+                respond_text(
+                    request,
+                    500,
+                    format!(
+                        r#"{{"ok":false,"patched":{},"error":"{}"}}"#,
+                        patched,
+                        errors.join("; ").replace('"', "'")
+                    ),
+                );
+            }
+            continue;
+        }
         let edits = plan_edits(&event, &payload, &matcher);
         if edits.is_empty() {
             respond_text(request, 200, r#"{"ok":true,"edits":0}"#.to_string());
@@ -379,7 +763,18 @@ pub fn run(opts: &ServeOptions) -> Result<i32> {
                 errors.push("missing GitHub token".to_string());
                 break;
             };
-            match patch_body(&api_base, token, &edit.method, &edit.api_path, &edit.body) {
+            let result = match (&edit.graphql_query, &edit.graphql_variables) {
+                (Some(q), Some(v)) => graphql_request(&api_base, token, q, v),
+                _ => patch_body(
+                    &api_base,
+                    token,
+                    &edit.method,
+                    &edit.api_path,
+                    &edit.body,
+                    edit.title.as_deref(),
+                ),
+            };
+            match result {
                 Ok(()) => {
                     println!(
                         "[webhook] event={} delivery={} {} {} — {}",
@@ -449,11 +844,12 @@ mod tests {
 
         let issue = serde_json::json!({
             "repository": {"full_name": "o/r"},
-            "issue": {"number": 12, "body": "Bug\n\nGenerated with [Codex](https://openai.com/codex/)."}
+            "issue": {"number": 12, "title": "Bug\n\nGenerated with Codebuff", "body": "Bug\n\nGenerated with [Codex](https://openai.com/codex/)."}
         });
         let edits = plan_edits("issues", &issue, &m);
         assert_eq!(edits.len(), 1);
         assert_eq!(edits[0].api_path, "/repos/o/r/issues/12");
+        assert_eq!(edits[0].title.as_deref(), Some("Bug"));
 
         let comment = serde_json::json!({
             "repository": {"full_name": "o/r"},
@@ -481,6 +877,58 @@ mod tests {
         assert_eq!(edits.len(), 1);
         assert_eq!(edits[0].api_path, "/repos/o/r/releases/5");
         assert_eq!(edits[0].body, "v1");
+
+        let discussion = serde_json::json!({
+            "repository": {"full_name": "o/r"},
+            "discussion": {"node_id": "D_123", "body": "Topic\n\nGenerated with Codebuff"}
+        });
+        let edits = plan_edits("discussion", &discussion, &m);
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].method, "GRAPHQL");
+        assert_eq!(edits[0].graphql_variables.as_ref().unwrap()["id"], "D_123");
+        assert_eq!(
+            edits[0].graphql_variables.as_ref().unwrap()["body"],
+            "Topic"
+        );
+
+        let dc = serde_json::json!({
+            "repository": {"full_name": "o/r"},
+            "comment": {"node_id": "DC_9", "body": "Reply\n\nMade with Cursor"}
+        });
+        let edits = plan_edits("discussion_comment", &dc, &m);
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].graphql_variables.as_ref().unwrap()["id"], "DC_9");
+    }
+
+    #[test]
+    fn plans_gitlab_edits() {
+        let m = matcher();
+        let mr = serde_json::json!({
+            "project": {"id": 42},
+            "object_attributes": {
+                "iid": 7,
+                "title": "Feature",
+                "description": "Body\n\nMade with Cursor"
+            }
+        });
+        let edits = plan_gitlab_edits("Merge Request Hook", &mr, &m);
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].api_path, "/projects/42/merge_requests/7");
+        assert_eq!(edits[0].body.as_deref(), Some("Body"));
+
+        let note = serde_json::json!({
+            "project": {"id": 42},
+            "object_attributes": {
+                "id": 99,
+                "note": "Reply\n\nGenerated with Codebuff",
+                "noteable_type": "MergeRequest",
+                "noteable_iid": 7
+            }
+        });
+        let edits = plan_gitlab_edits("Note Hook", &note, &m);
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].api_path, "/projects/42/merge_requests/7/notes/99");
+        assert_eq!(edits[0].body.as_deref(), Some("Reply"));
     }
 
     #[test]

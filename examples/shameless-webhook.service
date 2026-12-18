@@ -1,0 +1,15 @@
+[Unit]
+Description=Shameless GitHub/GitLab attribution webhook server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/shameless serve --host 127.0.0.1 --port 8787 --path /webhook
+EnvironmentFile=/etc/shameless/webhook.env
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

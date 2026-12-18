@@ -60,7 +60,37 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
     std::io::stdin().read_to_string(&mut input)?;
 
     let mut findings: Vec<ScanFinding> = Vec::new();
+    let mut warnings: Vec<ScanFinding> = Vec::new();
+    let mut branch_findings: Vec<ScanFinding> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
+    let identity_mode = cfg.check_identities.to_ascii_lowercase();
+    let branch_mode = cfg.branch_names.to_ascii_lowercase();
+    let ingest = |f: ScanFinding,
+                  findings: &mut Vec<ScanFinding>,
+                  warnings: &mut Vec<ScanFinding>,
+                  seen: &mut HashSet<String>| {
+        let key = format!(
+            "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+            f.commit.as_deref().unwrap_or(""),
+            f.rule,
+            f.brand,
+            f.text
+        );
+        if !seen.insert(key) {
+            return;
+        }
+        if f.rule.starts_with("identity:") {
+            match identity_mode.as_str() {
+                "off" => return,
+                "warn" => {
+                    warnings.push(f);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        findings.push(f);
+    };
 
     for line in input.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
@@ -75,6 +105,20 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
             continue;
         }
 
+        if branch_mode != "off" && local_ref.starts_with("refs/heads/") {
+            let branch = &local_ref["refs/heads/".len()..];
+            if let Some(hit) = crate::rules::branch_agent(branch) {
+                branch_findings.push(ScanFinding {
+                    source: "branch".to_string(),
+                    commit: None,
+                    line: None,
+                    rule: "branch-name".to_string(),
+                    brand: hit.label,
+                    text: branch.to_string(),
+                });
+            }
+        }
+
         // Annotated tags carry their own message; scan it in addition to commits.
         if local_ref.starts_with("refs/tags/") {
             if let Ok(objtype) = util::run_real_checked("git", &["cat-file", "-t", local_sha]) {
@@ -87,11 +131,7 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
                             f.source = "tag".to_string();
                             f.commit = Some(local_sha.to_string());
                             f.line = None;
-                            let key =
-                                format!("tag\u{1f}{}\u{1f}{}\u{1f}{}", f.rule, f.brand, f.text);
-                            if seen.insert(key) {
-                                findings.push(f);
-                            }
+                            ingest(f, &mut findings, &mut warnings, &mut seen);
                         }
                     }
                 }
@@ -117,16 +157,7 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
         match scan_git_revs(matcher, &rev_args, false) {
             Ok(found) => {
                 for f in found {
-                    let key = format!(
-                        "{}\u{1f}{}\u{1f}{}\u{1f}{}",
-                        f.commit.as_deref().unwrap_or(""),
-                        f.rule,
-                        f.brand,
-                        f.text
-                    );
-                    if seen.insert(key) {
-                        findings.push(f);
-                    }
+                    ingest(f, &mut findings, &mut warnings, &mut seen);
                 }
             }
             Err(e) => {
@@ -140,16 +171,7 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
                     match scan_git_revs(matcher, &fallback, false) {
                         Ok(found) => {
                             for f in found {
-                                let key = format!(
-                                    "{}\u{1f}{}\u{1f}{}\u{1f}{}",
-                                    f.commit.as_deref().unwrap_or(""),
-                                    f.rule,
-                                    f.brand,
-                                    f.text
-                                );
-                                if seen.insert(key) {
-                                    findings.push(f);
-                                }
+                                ingest(f, &mut findings, &mut warnings, &mut seen);
                             }
                         }
                         Err(e2) => {
@@ -169,40 +191,78 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
         }
     }
 
-    if findings.is_empty() {
+    let branch_blocked = !branch_findings.is_empty() && branch_mode == "block";
+    let findings_blocked = !findings.is_empty() && mode != "warn";
+
+    if findings.is_empty() && warnings.is_empty() && branch_findings.is_empty() {
         return Ok(0);
     }
 
-    let header = if mode == "warn" {
-        "shameless: WARNING — pushed commits contain vendor attribution:"
-    } else {
-        "shameless: BLOCKED push — commits contain vendor attribution:"
-    };
-    eprintln!("{header}");
-    for f in findings.iter().take(50) {
+    if !branch_findings.is_empty() {
+        let header = if branch_mode == "block" {
+            "shameless: BLOCKED push — branch name carries an AI-agent prefix:"
+        } else {
+            "shameless: WARNING — branch name carries an AI-agent prefix:"
+        };
+        eprintln!("{header}");
+        for f in &branch_findings {
+            eprintln!("  [{}] {} — branch {}", f.brand, f.rule, f.text);
+        }
         eprintln!(
-            "  {} [{}] {} — {}",
-            f.commit.as_deref().map(util::short_sha).unwrap_or_default(),
-            f.brand,
-            f.rule,
-            f.text
+            "shameless: rename the branch (git branch -m <name>) or set branch_names = \"off\" in .shameless.toml."
         );
     }
-    if findings.len() > 50 {
-        eprintln!("  ... and {} more", findings.len() - 50);
-    }
-    eprintln!(
-        "shameless: rewrite them (git rebase -i / git filter-branch) or strip with `shameless filter --kind commit`."
-    );
-    eprintln!(
-        "shameless: bypass once with `git push --no-verify` or SHAMELESS_SKIP=1 (remote: {} {}).",
-        remote, url
-    );
 
-    if mode == "warn" {
-        Ok(0)
-    } else {
+    if !warnings.is_empty() {
+        eprintln!(
+            "shameless: WARNING — pushed commits use known AI-agent author/committer identities:"
+        );
+        for f in warnings.iter().take(50) {
+            eprintln!(
+                "  {} [{}] {} — {}",
+                f.commit.as_deref().map(util::short_sha).unwrap_or_default(),
+                f.brand,
+                f.rule,
+                f.text
+            );
+        }
+        if warnings.len() > 50 {
+            eprintln!("  ... and {} more", warnings.len() - 50);
+        }
+    }
+
+    if !findings.is_empty() {
+        let header = if mode == "warn" {
+            "shameless: WARNING — pushed commits contain vendor attribution:"
+        } else {
+            "shameless: BLOCKED push — commits contain vendor attribution:"
+        };
+        eprintln!("{header}");
+        for f in findings.iter().take(50) {
+            eprintln!(
+                "  {} [{}] {} — {}",
+                f.commit.as_deref().map(util::short_sha).unwrap_or_default(),
+                f.brand,
+                f.rule,
+                f.text
+            );
+        }
+        if findings.len() > 50 {
+            eprintln!("  ... and {} more", findings.len() - 50);
+        }
+        eprintln!(
+            "shameless: rewrite them with `shameless rewrite --range <range>` or clean manually with `shameless filter --kind commit`."
+        );
+        eprintln!(
+            "shameless: bypass once with `git push --no-verify` or SHAMELESS_SKIP=1 (remote: {} {}).",
+            remote, url
+        );
+    }
+
+    if findings_blocked || branch_blocked {
         Ok(1)
+    } else {
+        Ok(0)
     }
 }
 

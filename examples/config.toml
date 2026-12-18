@@ -4,6 +4,10 @@
 mode = "attribution"
 # pre_push: "block" (default), "warn", or "off"
 pre_push = "block"
+# branch_names: "warn" (default), "block", or "off" (e.g. claude/, codex/ branch prefixes)
+branch_names = "warn"
+# check_identities: "block" (default), "warn", or "off" (known AI bot authors/committers)
+check_identities = "block"
 # Remove --no-verify from `git commit` so commit-msg hooks run even when a tool
 # passes it (for example Aider does by default).
 strip_no_verify = false

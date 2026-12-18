@@ -30,14 +30,14 @@ Audit date: 2026-12-17. Scope: all locally installed coding agents plus document
 
 | Layer | Covered surfaces | Gaps / notes |
 |---|---|---|
-| Git hooks | `commit-msg`, `pre-push`, chain wrappers for all standard local/server hook names, stdin teeing for multi-hook chains; pre-push scans commit messages, annotated tag messages, and known bot author/committer identities | Repos with their own local `core.hooksPath` override the global dir; shims still cover CLI. `git push --no-verify` bypasses pre-push (remote layers backstop). |
-| Git shim | `commit`, `commit-tree`, `merge`, `tag` message cleanup (`-m`, `-F` including stdin and `-C <dir>` relative files, `--message/--file/--trailer`, combined short flags, optional `--no-verify` stripping) | `--amend --no-edit`/`-C <commit>` message reuse not pre-cleaned; pre-push/Action catch residual trailers. |
-| `gh` shim | PR/issue create/edit/comment/review/merge bodies and body-files (incl. stdin), release notes/files, gist `--desc`, repo `--description`, `gh api` `-f/-F/--field/--raw-field` body/description/comment/notes and `--input` JSON (incl. stdin) | `--fill` bodies derived from old tainted commits rely on commit cleanup/webhook; GraphQL `variables` only via `--input` JSON. |
+| Git hooks | `commit-msg`, `pre-push`, chain wrappers for all standard local/server hook names, stdin teeing; repo-local `install --repo` chains/restores existing hooks and respects local `core.hooksPath` (Husky/lefthook); pre-push scans messages, tags, identities (`check_identities`), and branch prefixes (`branch_names`); `rewrite` cleans existing local history with backups | `git push --no-verify` bypasses pre-push (remote layers backstop). |
+| Git shim | `commit`, `commit-tree`, `merge`, `tag` message cleanup (`-m`, `-F` including stdin and `-C <dir>` relative files, `--message/--file/--trailer`, combined short flags, optional `--no-verify` stripping, `--amend --no-edit`, `-C`/`--reuse-message` with author/date preservation) | `-c`/`--reedit-message` relies on editor + commit-msg hook; pre-push/Action catch residual trailers. |
+| `gh` shim | PR/issue/review/merge bodies and body-files (incl. stdin), release notes/files, gist `--desc`, repo `--description`, `gh api` `-f/-F/--field/--raw-field` body/description/comment/notes plus JSON containers (`variables`/`input`/`payload`) and `--input` JSON (incl. stdin) | `--fill` bodies derived from old tainted commits rely on commit cleanup/webhook. |
 | `glab` shim | MR/issue description/body, notes/comments, `glab api` fields/input | No server-side GitLab webhook service. |
 | Native harness hooks | 10 protocols: claude, codex, gemini, antigravity, cursor, copilot, qoder, codebuddy, devin, droid. Shell rewrite to shim prefix + MCP arg sanitize + SessionStart policy reminder | Opt-in (`install --native-hooks`); Codex requires `/hooks` trust; Cursor/Copilot cloud agents only load project/team hooks; repo hooks need binary in sandbox. Grok/Goose/OpenCode/Cline/Aider have no reliable rewrite hook. |
 | MCP proxy | Stdio proxy sanitizes `tools/call` args for outward/commit tools | Remote HTTP MCP unwrapped; webhook/native hooks cover. |
-| GitHub webhook server | PR body, issue body, issue comment, PR review comment, PR review (PUT), commit comment, release body; HMAC-SHA256 verification | Discussions use GraphQL; not implemented. Token required (PAT/installation token). Push commit messages not editable via API. |
-| GitHub Action | `push` (payload + Compare API), PR/target (body + commits via API/git), issues, issue comments, reviews (PUT), review comments, commit comments, releases; body auto-fix + commit/identity checks | Commit messages cannot be rewritten server-side without force-push; fails check instead. |
+| GitHub/GitLab webhook server | GitHub PR/issue body+title, issue comment, PR review comment, PR review (PUT), commit comment, release body+name, Discussions + comments (GraphQL); GitLab MR/issue description+title and MR/issue notes; GitHub HMAC-SHA256 / GitLab token verification | GitHub Discussions GraphQL requires discussions scope; GitLab commit-note updates not covered. Tokens required; token file/command helpers supported for GitHub App installation tokens. |
+| GitHub Action | `push` (payload + Compare API), PR/target (body/title + commits via API/git + branch check), issues (body/title), issue comments, reviews (PUT), review comments, commit comments, releases, Discussions (GraphQL); body/title auto-fix + commit/identity checks | Commit messages cannot be rewritten server-side without force-push; fails check instead. |
 
 ## Attribution pattern coverage
 
@@ -70,16 +70,37 @@ Intentionally not stripped by default: model names (GPT-4/5, Llama, Mistral, Dee
 5. **Webhook/Action coverage** — added review/review-comment/commit-comment handling (PUT for reviews), signed-real-PATCH integration test; Action identity scanning.
 6. **Identity detection** — scans commit author/committer identities (known AI bot noreply emails + `[bot]` names) in `scan --commits`, pre-push, and Action push/PR commit paths.
 7. **Robustness/security** — fixed UTF-8 corruption in JSONC stripping, added Orbis AC prefilter needle, fixed native cleanup protocol list, audited production `unwrap`/panics, quoting tests.
-8. **Tests/flakiness** — fixed fake-server nonblocking stream flake and ephemeral-port races (`--port 0`, bound listeners); added 61 unit + 15 integration tests.
+8. **Tests/flakiness** — fixed fake-server nonblocking stream flake and ephemeral-port races (`--port 0`, bound listeners); added 67 unit + 21 integration tests.
 9. **Detection/installers** — added `shameless agents` registry (32 agents) and doctor auto-append of every detected agent; `install --native-hooks` covers all 10 hook-capable protocols; validated Docker Action image with Apple Container (`container build` + `container run`).
 10. **Final validation** — fmt, clippy, full tests on nightly and stable, release build, gap docs/README refresh, commit and push to `hongkongkiwi-ai-lab/no-shameless-promotion`.
 
+## Follow-up implementation (feature review follow-ups)
+
+Resolved after the feature review:
+
+- **Repo-local hooks**: `shameless install --repo` / `uninstall --repo` resolve `git rev-parse --git-path hooks`, preserve existing hooks under `.shameless-prev/`, chain them, and restore on uninstall (works with Husky/lefthook `core.hooksPath`).
+- **Per-repo config layering**: `.shameless.toml` at repo root (or nearest ancestor) layers over user config; scalar overrides, lists append.
+- **History cleanup**: `shameless rewrite [--range R|--all] [--dry-run]` rewrites existing local commit messages via `git filter-branch --msg-filter` with `refs/original/` backups.
+- **Existing GitHub cleanup**: `shameless github-audit --repo OWNER/NAME [--fix] [--dry-run]` scans/fixes existing PRs, issues, comments, PR reviews, review comments, releases, Discussions + comments.
+- **Titles & branch names**: PR/issue/discussion titles normalized in shim/Action/webhook/audit; AI-agent branch prefixes checked by pre-push/Action (`branch_names = warn|block|off`); `scan --branch`, `scan --title`.
+- **GitHub Discussions**: webhook/Action/audit GraphQL `updateDiscussion` / `updateDiscussionComment`.
+- **GitHub App-friendly auth**: `SHAMELESS_GITHUB_TOKEN_FILE` / `SHAMELESS_GITHUB_TOKEN_CMD` token helpers (e.g. installation-token script) used by Action, serve, audit.
+- **GitLab server parity**: `serve` auto-detects GitLab webhook headers (`X-Gitlab-Event` + `X-Gitlab-Token`) and updates MR/issue descriptions/titles and notes with `SHAMELESS_GITLAB_TOKEN`/`GITLAB_TOKEN`.
+- **GraphQL variables**: `gh api` `variables`/`input`/`payload` JSON sanitized via `-f/-F/--field`.
+- **Git reuse/amend**: shim sanitizes `--amend --no-edit` and `-C`/`--reuse-message` (preserving author/date for `-C`).
+- **Identity/branch policy controls**: `check_identities` and `branch_names` config modes (`block|warn|off`).
+- **Deployment examples**: Docker Compose webhook, systemd unit, sample `.shameless.toml`; CI runs clippy.
+- **Prebuilt rollout**: `v0.1.0` tag/release and example workflows pinned to it; local machine installed via `doctor --fix` + `install --native-hooks`.
+
 ## Remaining known limitations
 
-- No native argument-rewrite hooks for Grok Build (docs only allow/deny), Goose (block-only), OpenCode (upstream arg-mutation bug), Cline (SDK hooks only), Aider (no hook system), Codebuff/Freebuff (no hook system). Shims/filters/server layers cover their outputs.
-- Cursor/Copilot cloud agents only load project/team hooks; repository hook files require the shameless binary in the agent sandbox.
-- Remote HTTP/SSE MCP tools are not sanitized by the local MCP stdio proxy; native hooks cover local Cursor/Copilot/etc where supported; webhook/Action cover server-side.
-- `--amend --no-edit` and `git commit -C <commit>` message reuse are not pre-sanitized by the git shim; pre-push and Action catch residual trailers.
-- GitHub Discussions body cleanup is not implemented (GraphQL).
-- Author/committer identity findings are detected but not rewritten (requires history rewrite/force-push by design).
-- Windows PowerShell/cmd hook quoting and execution are not tested on this macOS audit host.
+- No native argument-rewrite hooks for Grok Build (docs allow/deny only), Goose (block-only), OpenCode (upstream arg-mutation bug; config switch + shims cover), Cline (SDK hooks only), Aider (no hook system), Codebuff/Freebuff (no hook system). Shims/filters/server layers cover their outputs.
+- Cursor/Copilot cloud agents only load project/team hooks; repository hook files require the shameless binary in the agent sandbox (Action/webhook backstop).
+- Remote HTTP/SSE MCP tools are not sanitized by the local stdio MCP proxy; native hooks cover local Cursor/Copilot/etc where supported; webhook/Action cover server-side.
+- GitHub squash/merge commit messages generated server-side cannot be edited post-hoc; titles/body are cleaned and commit checks fail on residual trailers.
+- `git commit -c`/`--reedit-message` relies on editor + commit-msg hook; `--amend --no-edit` and `-C`/`--reuse-message` are handled.
+- GitLab commit-note updates, GitLab CI Action parity, and Bitbucket/Gitea webhooks are not implemented (GitLab webhook covers MR/issue/notes).
+- GitHub Discussions GraphQL requires a token with Discussions write scope; audit reports/skips when unavailable.
+- Author/committer identity findings are detected and policy-controlled, not rewritten (history rewrite/force-push deliberately out of scope).
+- Windows PowerShell/cmd hook quoting/execution are not tested on this macOS audit host; CI runs Linux tests.
+- Native hook schemas for niche harnesses (Qoder/CodeBuddy/Devin/Droid) are fixture-validated and docs-validated, not live-tested against every vendor CLI version.

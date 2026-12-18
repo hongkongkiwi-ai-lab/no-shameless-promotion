@@ -1,0 +1,17 @@
+# Run the GitHub/GitLab webhook cleanup service.
+#   docker compose -f examples/docker-compose.webhook.yml up -d
+# Provide SHAMELESS_WEBHOOK_SECRET and SHAMELESS_GITHUB_TOKEN (or SHAMELESS_GITHUB_TOKEN_FILE/
+# _CMD, or SHAMELESS_GITLAB_TOKEN) via environment or an .env file.
+services:
+  shameless-webhook:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["serve", "--host", "0.0.0.0", "--port", "8787", "--path", "/webhook"]
+    environment:
+      SHAMELESS_WEBHOOK_SECRET: "${SHAMELESS_WEBHOOK_SECRET:?set SHAMELESS_WEBHOOK_SECRET}"
+      SHAMELESS_GITHUB_TOKEN: "${SHAMELESS_GITHUB_TOKEN:-}"
+      SHAMELESS_GITLAB_TOKEN: "${SHAMELESS_GITLAB_TOKEN:-}"
+    ports:
+      - "8787:8787"
+    restart: unless-stopped

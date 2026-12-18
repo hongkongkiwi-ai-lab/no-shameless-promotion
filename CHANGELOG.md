@@ -18,4 +18,4 @@ Initial complete product.
 - GitHub Actions Docker action with body auto-fix, commit/identity checks, Compare API ranges, and event coverage.
 - Stdio MCP proxy sanitizing outward/commit tool arguments.
 - Documentation: README, native hooks guide, MCP proxy guide, webhook server guide, gap analysis, config example, GitHub workflow example.
-- 60 unit tests + 15 integration tests; validated on stable Rust, clippy clean, release binary ~4.5 MB, Docker image built with Apple Container.
+- 67 unit tests + 21 integration tests; validated on stable Rust, clippy clean, release binary ~4.5 MB, Docker image built with Apple Container.
