@@ -516,9 +516,14 @@ fn doctor_fixes_all_configs() {
     .unwrap();
 
     // VS Code (JSONC with comments)
-    let vsc = env
-        .home
-        .join("Library/Application Support/Code/User/settings.json");
+    let vsc = if cfg!(target_os = "macos") {
+        env.home
+            .join("Library/Application Support/Code/User/settings.json")
+    } else if cfg!(windows) {
+        env.home.join("AppData/Roaming/Code/User/settings.json")
+    } else {
+        env.home.join(".config/Code/User/settings.json")
+    };
     fs::create_dir_all(vsc.parent().unwrap()).unwrap();
     fs::write(
         &vsc,
