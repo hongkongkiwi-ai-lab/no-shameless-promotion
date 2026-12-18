@@ -10,6 +10,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # Repositories created with Git's SHA-256 object format need this for
+      # actions/checkout@v4's `git init` (older checkout versions default to SHA-1).
+      GIT_DEFAULT_HASH: sha256
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
