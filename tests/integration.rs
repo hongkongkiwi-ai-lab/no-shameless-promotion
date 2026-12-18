@@ -2037,3 +2037,243 @@ fn github_audit_finds_and_fixes_across_resources() {
     stop.store(true, Ordering::SeqCst);
     let _ = handle.join();
 }
+
+#[test]
+fn per_repo_config_toggles_and_custom_tags() {
+    let env = TestEnv::new("repo-config-toggles");
+    let repo = env.path("repo");
+    fs::create_dir_all(&repo).unwrap();
+    init_repo(&repo, &env.home);
+
+    // enabled=false disables commit-msg hook
+    fs::write(repo.join(".shameless.toml"), "enabled = false\n").unwrap();
+    let msg = env.path("COMMIT_EDITMSG");
+    fs::write(
+        &msg,
+        "Feature\n\nCo-authored-by: Codex <noreply@openai.com>\n",
+    )
+    .unwrap();
+    let mut c = env.cmd(&["hook", "commit-msg", msg.to_str().unwrap()]);
+    c.current_dir(&repo);
+    let o = run(c);
+    assert!(o.status.success(), "{}", err_str(&o));
+    assert!(fs::read_to_string(&msg).unwrap().contains("Codex"));
+
+    // commit_msg="off" disables only the commit-msg hook
+    fs::write(repo.join(".shameless.toml"), "commit_msg = \"off\"\n").unwrap();
+    let mut c = env.cmd(&["hook", "commit-msg", msg.to_str().unwrap()]);
+    c.current_dir(&repo);
+    let o = run(c);
+    assert!(o.status.success());
+    assert!(fs::read_to_string(&msg).unwrap().contains("Codex"));
+
+    // enabled with clean + custom tags/emails/branch prefixes
+    fs::write(
+        repo.join(".shameless.toml"),
+        "enabled = true\ncommit_msg = \"clean\"\nextra_trailer_keys = [\"X-MyBot\"]\nextra_emails = [\"bot@myagent.example\"]\nextra_branch_prefixes = [\"mybot\"]\n",
+    )
+    .unwrap();
+    let mut c = env.cmd(&["hook", "commit-msg", msg.to_str().unwrap()]);
+    c.current_dir(&repo);
+    let o = run(c);
+    assert!(o.status.success(), "{}", err_str(&o));
+    assert_eq!(fs::read_to_string(&msg).unwrap(), "Feature\n");
+
+    let mut c = env.cmd(&["filter", "--kind", "body"]);
+    c.current_dir(&repo);
+    let o = run_with_stdin(
+        c,
+        "Body\nX-MyBot: hello\nCo-authored-by: Bot <bot@myagent.example>\n",
+    );
+    assert!(o.status.success(), "{}", err_str(&o));
+    assert_eq!(out_str(&o), "Body\n");
+
+    let mut c = env.cmd(&["scan", "--branch", "mybot/fix", "--json"]);
+    c.current_dir(&repo);
+    let o = run(c);
+    assert_eq!(
+        o.status.code(),
+        Some(1),
+        "stdout: {} stderr: {}",
+        out_str(&o),
+        err_str(&o)
+    );
+
+    // shims=false passes git commit through untouched
+    fs::write(
+        repo.join(".shameless.toml"),
+        "enabled = true\nshims = false\n",
+    )
+    .unwrap();
+    let mut c = env.cmd(&[
+        "shim",
+        "git",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Raw\n\nGenerated with Codebuff",
+    ]);
+    c.current_dir(&repo);
+    c.env("SHAMELESS_REAL_GIT", real_git());
+    let o = run(c);
+    assert!(o.status.success(), "{}", err_str(&o));
+    assert!(git_ok(&repo, &env.home, &["log", "-1", "--format=%B"]).contains("Codebuff"));
+}
+
+#[test]
+fn llm_second_stage_all_providers_and_modes() {
+    let env = TestEnv::new("llm");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let cap = captured.clone();
+    let st = stop.clone();
+    let handle = std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        while !st.load(Ordering::SeqCst) {
+            let mut stream = match listener.accept() {
+                Ok((s, _)) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(_) => break,
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            let mut body_start = None;
+            loop {
+                match stream.read(&mut tmp) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&tmp[..n]);
+                        if body_start.is_none() {
+                            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                body_start = Some(pos + 4);
+                            }
+                        }
+                        if let Some(bs) = body_start {
+                            let head = String::from_utf8_lossy(&buf[..bs]).to_lowercase();
+                            let cl = head
+                                .lines()
+                                .find_map(|l| l.strip_prefix("content-length:"))
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                                .unwrap_or(0);
+                            if buf.len() >= bs + cl {
+                                break;
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let Some(bs) = body_start else { continue };
+            let head = String::from_utf8_lossy(&buf[..bs]).into_owned();
+            let path = head
+                .lines()
+                .next()
+                .unwrap_or("")
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or("")
+                .to_string();
+            cap.lock().unwrap().push(path.clone());
+            let verdict = r#"{"verdicts":[{"line":3,"is_attribution":true,"brand":"WidgetAI","confidence":0.95,"reason":"vendor footer"}]}"#;
+            let resp_body = if path.contains("/messages") {
+                json!({"content":[{"type":"text","text":verdict}]}).to_string()
+            } else if path.contains(":generateContent") {
+                json!({"candidates":[{"content":{"parts":[{"text":verdict}]}}]}).to_string()
+            } else {
+                json!({"choices":[{"message":{"content":verdict}}]}).to_string()
+            };
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                resp_body.len(),
+                resp_body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+
+    let base = format!("http://127.0.0.1:{port}");
+    for (provider, endpoint, expect_path) in [
+        (
+            "openai-compatible",
+            format!("{base}/v1"),
+            "/v1/chat/completions",
+        ),
+        ("anthropic-compatible", format!("{base}/v1"), "/v1/messages"),
+        (
+            "gemini-compatible",
+            format!("{base}/v1beta"),
+            "/v1beta/models/test-model:generateContent",
+        ),
+    ] {
+        let cfg = env.path(&format!("llm-{provider}.toml"));
+        fs::write(
+            &cfg,
+            format!(
+                "[llm]\nenabled = true\nprovider = \"{provider}\"\nendpoint = \"{endpoint}\"\nmodel = \"test-model\"\ntimeout_ms = 2000\nmode = \"remove\"\nmin_confidence = 0.8\ntargets = [\"body\", \"title\", \"commit\"]\ncache = false\n"
+            ),
+        )
+        .unwrap();
+        let mut c = env.cmd(&["filter", "--kind", "body", "--llm"]);
+        c.env("SHAMELESS_CONFIG", &cfg);
+        let o = run_with_stdin(c, "Body\n\nCrafted with WidgetAI\n");
+        assert!(o.status.success(), "{provider}: {}", err_str(&o));
+        assert_eq!(out_str(&o), "Body\n", "provider {provider}");
+        let got = captured.lock().unwrap().clone();
+        assert!(
+            got.iter().any(|p| p == expect_path),
+            "provider {provider} paths: {got:?}"
+        );
+    }
+
+    // Suggest mode does not rewrite; scan --llm reports the llm finding.
+    let suggest_cfg = env.path("llm-suggest.toml");
+    fs::write(
+        &suggest_cfg,
+        format!(
+            "[llm]\nenabled = true\nprovider = \"openai-compatible\"\nendpoint = \"{base}/v1\"\nmodel = \"test-model\"\ntimeout_ms = 2000\nmode = \"suggest\"\nmin_confidence = 0.8\ntargets = [\"body\"]\ncache = false\n"
+        ),
+    )
+    .unwrap();
+    let mut c = env.cmd(&["filter", "--kind", "body", "--llm"]);
+    c.env("SHAMELESS_CONFIG", &suggest_cfg);
+    let o = run_with_stdin(c, "Body\n\nCrafted with WidgetAI\n");
+    assert!(o.status.success());
+    assert_eq!(out_str(&o), "Body\n\nCrafted with WidgetAI\n");
+    let mut c = env.cmd(&["scan", "--kind", "body", "--llm", "--json"]);
+    c.env("SHAMELESS_CONFIG", &suggest_cfg);
+    let o = run_with_stdin(c, "Body\n\nCrafted with WidgetAI\n");
+    assert_eq!(o.status.code(), Some(1), "stderr: {}", err_str(&o));
+    let v: Value = serde_json::from_str(&out_str(&o)).unwrap();
+    assert!(
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == "llm:widgetai" && f["brand"] == "WidgetAI"),
+        "{}",
+        out_str(&o)
+    );
+
+    // Fail-open when endpoint is unreachable.
+    let bad_cfg = env.path("llm-bad.toml");
+    fs::write(
+        &bad_cfg,
+        "[llm]\nenabled = true\nprovider = \"openai-compatible\"\nendpoint = \"http://127.0.0.1:1/v1\"\nmodel = \"x\"\ntimeout_ms = 200\nmode = \"remove\"\nmin_confidence = 0.5\ntargets = [\"body\"]\ncache = false\n",
+    )
+    .unwrap();
+    let mut c = env.cmd(&["filter", "--kind", "body", "--llm"]);
+    c.env("SHAMELESS_CONFIG", &bad_cfg);
+    let o = run_with_stdin(c, "Body\n\nCrafted with WidgetAI\n");
+    assert!(o.status.success());
+    assert_eq!(out_str(&o), "Body\n\nCrafted with WidgetAI\n");
+
+    stop.store(true, Ordering::SeqCst);
+    let _ = handle.join();
+}

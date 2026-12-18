@@ -380,6 +380,10 @@ fn current_bin() -> PathBuf {
 pub fn run_pretooluse(protocol_str: &str) -> Result<i32> {
     let protocol = Protocol::parse(protocol_str)?;
     let cfg = Config::load_best_effort();
+    let input_text = util::read_stdin_to_string().unwrap_or_default();
+    if !cfg.enabled || !cfg.shims {
+        return Ok(0);
+    }
     let matcher = match Matcher::new(&cfg) {
         Ok(m) => m,
         Err(e) => {
@@ -387,7 +391,6 @@ pub fn run_pretooluse(protocol_str: &str) -> Result<i32> {
             return Ok(0);
         }
     };
-    let input_text = util::read_stdin_to_string().unwrap_or_default();
     let Ok(input) = serde_json::from_str::<Value>(&input_text) else {
         return Ok(0);
     };
@@ -406,7 +409,11 @@ pub fn run_pretooluse(protocol_str: &str) -> Result<i32> {
 
 pub fn run_session_start(protocol_str: &str) -> Result<i32> {
     let protocol = Protocol::parse(protocol_str)?;
+    let cfg = Config::load_best_effort();
     let _ = util::read_stdin_to_string();
+    if !cfg.enabled {
+        return Ok(0);
+    }
     println!(
         "{}",
         serde_json::to_string(&session_start_response(protocol))?

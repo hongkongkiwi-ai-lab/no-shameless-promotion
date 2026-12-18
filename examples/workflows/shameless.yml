@@ -1,7 +1,7 @@
 # Example workflow: enforce shameless attribution rules across commits, PRs, issues,
 # comments, reviews, and releases.
 #
-# Uses `hongkongkiwi-ai-lab/no-shameless-promotion@v0.1.0`; pin a tag or SHA
+# Uses `hongkongkiwi-ai-lab/no-shameless-promotion@v0.2.0`; pin a tag or SHA
 # (or point at your fork) for supply-chain safety. `pull_request_target` is used so the token can PATCH fork-PR bodies;
 # the action never checks out or executes PR code.
 #
@@ -34,7 +34,7 @@ jobs:
   shameless:
     runs-on: ubuntu-latest
     steps:
-      - uses: hongkongkiwi-ai-lab/no-shameless-promotion@v0.1.0
+      - uses: hongkongkiwi-ai-lab/no-shameless-promotion@v0.2.0
         with:
           github_token: ${{ github.token }}
           fix_body: 'true'

@@ -70,7 +70,7 @@ Intentionally not stripped by default: model names (GPT-4/5, Llama, Mistral, Dee
 5. **Webhook/Action coverage** — added review/review-comment/commit-comment handling (PUT for reviews), signed-real-PATCH integration test; Action identity scanning.
 6. **Identity detection** — scans commit author/committer identities (known AI bot noreply emails + `[bot]` names) in `scan --commits`, pre-push, and Action push/PR commit paths.
 7. **Robustness/security** — fixed UTF-8 corruption in JSONC stripping, added Orbis AC prefilter needle, fixed native cleanup protocol list, audited production `unwrap`/panics, quoting tests.
-8. **Tests/flakiness** — fixed fake-server nonblocking stream flake and ephemeral-port races (`--port 0`, bound listeners); added 67 unit + 21 integration tests.
+8. **Tests/flakiness** — fixed fake-server nonblocking stream flake and ephemeral-port races (`--port 0`, bound listeners); added 72 unit + 23 integration tests.
 9. **Detection/installers** — added `shameless agents` registry (32 agents) and doctor auto-append of every detected agent; `install --native-hooks` covers all 10 hook-capable protocols; validated Docker Action image with Apple Container (`container build` + `container run`).
 10. **Final validation** — fmt, clippy, full tests on nightly and stable, release build, gap docs/README refresh, commit and push to `hongkongkiwi-ai-lab/no-shameless-promotion`.
 
@@ -91,6 +91,16 @@ Resolved after the feature review:
 - **Identity/branch policy controls**: `check_identities` and `branch_names` config modes (`block|warn|off`).
 - **Deployment examples**: Docker Compose webhook, systemd unit, sample `.shameless.toml`; CI runs clippy.
 - **Prebuilt rollout**: `v0.1.0` tag/release and example workflows pinned to it; local machine installed via `doctor --fix` + `install --native-hooks`.
+
+## Attribution research pass (2026-12)
+
+- Added research notes and sources in [`docs/attribution-research.md`](attribution-research.md), covering public detector tables (gitstats, vibe-security-radar, alden, TrustLedger, etc.) and vendor docs/issues.
+- Expanded brands/emails/domains/model-name matching for Claude/Codex/Copilot/Cursor/Devin/Gemini/Jules/Qoder/CodeBuddy/Droid/Qwen/Kimi/Grok/OpenCode/OpenHands/Windsurf/Warp/Lovable/Bolt/v0/Replit/Cline/Roo/Kilo/Mistral Vibe/Pi/IBM Bob/OpenWork/Blackbox/CodeGPT/GitLab Duo/Rovo/Cosine/Aether/Abacus/Same/Traycer/Zencoder/ForgeCode/Fine/Leap/Letta/Mentat/Plandex/Mux/Tink/Kiro plus review bots.
+- Added hidden/obfuscation handling: zero-width/bidi/tag stripping, Unicode dash normalization, hidden HTML comment markers (`START/END COPILOT CODING AGENT`, CodeRabbit auto-generated comments, greptile_comment, Graphite, walkthrough/tips markers), agent run/session links, anonymous AI disclosures, model-name attribution footers, Claude session trailers, flexible prepositions/adverbs/verbs in footer detection, generic unknown AI bot login fallback with non-AI bot exclusion.
+- Added custom attribution tags/config: `extra_trailer_keys`, `extra_emails`, `extra_branch_prefixes` (alongside existing `extra_brands`, `extra_domains`, `extra_patterns`, `ignore_patterns`).
+- Added per-repo toggles in `.shameless.toml`: `enabled`, `commit_msg`, `shims`, plus existing mode/pre_push/branch_names/check_identities/strip_no_verify/custom lists.
+- Added optional local LLM second stage with OpenAI-compatible, Anthropic-compatible, and Gemini-compatible request/response adapters, structured JSON verdicts, suggest/remove modes, confidence threshold, line validation, caching, timeout and fail-open; integrated into `filter --llm`, `scan --llm`, commit-msg hook (opt-in targets), webhook server, and Action. Fenced code/human trailers are skipped; regex remains primary.
+- Added tests for expanded patterns, hidden markers, zero-width obfuscation, custom tags/emails/branch prefixes, per-repo toggles, and all three LLM providers (mock server) plus fail-open.
 
 ## Remaining known limitations
 

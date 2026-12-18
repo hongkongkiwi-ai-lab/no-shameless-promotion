@@ -1,6 +1,6 @@
 use crate::config::Config;
-use crate::filter::{clean_body, clean_title};
-use crate::rules::branch_agent;
+use crate::llm;
+use crate::rules::branch_agent_with;
 use crate::rules::Matcher;
 use crate::scan::{format_findings_text, scan_git_revs, scan_messages, ScanFinding, ScanReport};
 use crate::util;
@@ -305,7 +305,7 @@ impl<'a> Ctx<'a> {
         if mode == "off" {
             return;
         }
-        if let Some(hit) = branch_agent(branch) {
+        if let Some(hit) = branch_agent_with(branch, &self.cfg.extra_branch_prefixes) {
             let msg = format!("branch name '{}' carries the {} prefix", branch, hit.label);
             if mode == "warn" {
                 self.info.push(format!("warning: {msg}"));
@@ -316,7 +316,8 @@ impl<'a> Ctx<'a> {
     }
 
     fn fix_title(&mut self, what: &str, api_path: &str, title: &str) {
-        let Some(cleaned) = clean_title(title, self.matcher) else {
+        let Some(cleaned) = llm::clean_title_auto(title, self.matcher, self.cfg, "title", false)
+        else {
             return;
         };
         let can_fix = self.fix_body_enabled && !self.opts.dry_run && self.api.is_some();
@@ -341,7 +342,7 @@ impl<'a> Ctx<'a> {
     }
 
     fn fix_graphql(&mut self, what: &str, node_id: &str, body: &str, query: &str) {
-        let cleaned = clean_body(body, self.matcher);
+        let cleaned = llm::clean_body_auto(body, self.matcher, self.cfg, "body", false);
         if !cleaned.changed() {
             return;
         }
@@ -384,7 +385,7 @@ impl<'a> Ctx<'a> {
     }
 
     fn fix_body_method(&mut self, what: &str, api_path: &str, body: &str, method: &str) {
-        let cleaned = clean_body(body, self.matcher);
+        let cleaned = llm::clean_body_auto(body, self.matcher, self.cfg, "body", false);
         if !cleaned.changed() {
             return;
         }
@@ -434,6 +435,10 @@ pub fn run(opts: &ActionOptions) -> Result<i32> {
     .context("parsing GitHub event payload")?;
 
     let cfg = Config::load_best_effort();
+    if !cfg.enabled {
+        eprintln!("shameless action: disabled by config for this repo");
+        return Ok(0);
+    }
     let matcher = Matcher::new(&cfg)?;
     let token = resolve_token();
     let fix_body_enabled = match env::var("SHAMELESS_FIX_BODY")

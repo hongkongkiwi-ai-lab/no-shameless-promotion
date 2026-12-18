@@ -1,6 +1,6 @@
 [package]
 name = "shameless"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Intercept and strip AI-vendor attribution/advertising from commits, pull requests, issues, and reviews."
 license = "MIT"

@@ -7,6 +7,7 @@ pub mod doctor;
 pub mod filter;
 pub mod hook;
 pub mod install;
+pub mod llm;
 pub mod mcp;
 pub mod native;
 pub mod rewrite;

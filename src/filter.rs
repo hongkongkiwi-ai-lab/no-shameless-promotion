@@ -87,7 +87,18 @@ pub fn clean_text(
     matcher: &Matcher,
     aggressive_override: bool,
 ) -> FilterResult {
-    if input.is_empty() || !matcher.might_match(input) {
+    clean_text_with_removals(input, kind, matcher, aggressive_override, None)
+}
+
+pub fn clean_text_with_removals(
+    input: &str,
+    kind: TextKind,
+    matcher: &Matcher,
+    aggressive_override: bool,
+    extra_removals: Option<&std::collections::HashMap<usize, Finding>>,
+) -> FilterResult {
+    let has_extra = extra_removals.map(|e| !e.is_empty()).unwrap_or(false);
+    if input.is_empty() || (!has_extra && !matcher.might_match(input)) {
         return FilterResult {
             text: input.to_string(),
             removed: Vec::new(),
@@ -138,6 +149,21 @@ pub fn clean_text(
                 removed: false,
             });
             continue;
+        }
+
+        if let Some(extra) = extra_removals {
+            if let Some(finding) = extra.get(&(idx + 1)) {
+                removed.push(RemovedLine {
+                    line: idx + 1,
+                    text: line.to_string(),
+                    finding: finding.clone(),
+                });
+                records.push(LineRec {
+                    text: line.to_string(),
+                    removed: true,
+                });
+                continue;
+            }
         }
 
         if kind == TextKind::Commit {

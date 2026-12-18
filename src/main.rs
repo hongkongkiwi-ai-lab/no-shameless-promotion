@@ -10,9 +10,10 @@ use shameless::doctor;
 use shameless::filter::{clean_text, TextKind};
 use shameless::hook;
 use shameless::install::{self, InstallOptions, UninstallOptions};
+use shameless::llm;
 use shameless::mcp;
 use shameless::rewrite::{self, RewriteOptions};
-use shameless::rules::{branch_agent, Matcher};
+use shameless::rules::{branch_agent_with, Matcher};
 use shameless::scan::{format_findings_text, scan_commit_range, scan_text, ScanReport};
 use shameless::serve::{self, ServeOptions};
 use shameless::shim;
@@ -122,6 +123,9 @@ struct ScanArgs {
     /// Also flag any line mentioning a known vendor
     #[arg(long)]
     aggressive: bool,
+    /// Also run the optional local LLM second-stage classifier (suggest/remove per config)
+    #[arg(long)]
+    llm: bool,
 }
 
 #[derive(Args)]
@@ -138,6 +142,9 @@ struct FilterArgs {
     /// Print removed lines to stderr
     #[arg(long)]
     report: bool,
+    /// Also run the optional local LLM second-stage classifier (suggest/remove per config)
+    #[arg(long)]
+    llm: bool,
 }
 
 #[derive(Subcommand)]
@@ -439,7 +446,7 @@ fn run_scan(args: ScanArgs) -> Result<i32> {
                 "--branch cannot be combined with files, --commits, or --title"
             ));
         }
-        if let Some(hit) = branch_agent(branch) {
+        if let Some(hit) = branch_agent_with(branch, &cfg.extra_branch_prefixes) {
             findings.push(shameless::scan::ScanFinding {
                 source: "branch".to_string(),
                 commit: None,
@@ -462,6 +469,11 @@ fn run_scan(args: ScanArgs) -> Result<i32> {
             "title",
             aggressive,
         ));
+        if args.llm {
+            findings.extend(llm::scan_findings(
+                title, &matcher, &cfg, "title", true, "title",
+            ));
+        }
     } else if let Some(range) = &args.commits {
         if !args.files.is_empty() {
             return Err(anyhow!("--commits cannot be combined with files"));
@@ -470,17 +482,22 @@ fn run_scan(args: ScanArgs) -> Result<i32> {
     } else if args.files.is_empty() {
         let input = util::read_stdin_to_string()?;
         findings.extend(scan_text(&matcher, &input, kind, "stdin", aggressive));
+        if args.llm {
+            findings.extend(llm::scan_findings(
+                &input, &matcher, &cfg, "body", true, "stdin",
+            ));
+        }
     } else {
         for file in &args.files {
             let input = std::fs::read_to_string(file)
                 .with_context(|| format!("reading {}", file.display()))?;
-            findings.extend(scan_text(
-                &matcher,
-                &input,
-                kind,
-                &file.display().to_string(),
-                aggressive,
-            ));
+            let source = file.display().to_string();
+            findings.extend(scan_text(&matcher, &input, kind, &source, aggressive));
+            if args.llm {
+                findings.extend(llm::scan_findings(
+                    &input, &matcher, &cfg, "body", true, &source,
+                ));
+            }
         }
     }
 
@@ -506,13 +523,34 @@ fn run_filter(args: FilterArgs) -> Result<i32> {
     };
     let kind = TextKind::parse(&args.kind);
     let aggressive = args.aggressive || cfg.is_aggressive();
-    let result = clean_text(&input, kind, &matcher, aggressive);
+    let target = if kind == TextKind::Commit {
+        "commit"
+    } else {
+        "body"
+    };
+    let (result, llm_findings) = if args.llm {
+        llm::clean_text_with_llm(&input, kind, &matcher, aggressive, &cfg, target, true)
+    } else {
+        (clean_text(&input, kind, &matcher, aggressive), Vec::new())
+    };
     if args.report {
         for r in &result.removed {
             eprintln!(
                 "line {}: removed [{}] {} — {}",
                 r.line, r.finding.brand, r.finding.rule, r.text
             );
+        }
+        for f in &llm_findings {
+            let already_removed = result
+                .removed
+                .iter()
+                .any(|r| r.line == f.line && r.finding.rule == f.rule);
+            if !already_removed {
+                eprintln!(
+                    "line {}: llm suggestion [{}] {} ({:.2}) — {}",
+                    f.line, f.brand, f.rule, f.confidence, f.text
+                );
+            }
         }
     }
     let stdout = std::io::stdout();

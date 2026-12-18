@@ -84,6 +84,14 @@ fn exec_or_spawn(exec: ShimExec) -> i32 {
 
 pub fn run_tool(tool: &str, args: Vec<OsString>) -> i32 {
     let cfg = Config::load_best_effort();
+    if !cfg.enabled || !cfg.shims {
+        return exec_or_spawn(ShimExec {
+            tool: tool.to_string(),
+            args,
+            temp_files: Vec::new(),
+            consumed_stdin: false,
+        });
+    }
     let matcher = match Matcher::new(&cfg) {
         Ok(m) => m,
         Err(e) => {

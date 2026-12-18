@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::filter::{clean_text, TextKind};
+use crate::filter::TextKind;
 use crate::rules::Matcher;
 use crate::scan::{scan_git_revs, scan_text, ScanFinding};
 use crate::util;
@@ -27,6 +27,9 @@ pub fn commit_msg(path: &Path) -> Result<i32> {
         return Ok(0);
     }
     let cfg = Config::load_best_effort();
+    if !cfg.enabled || cfg.commit_msg.eq_ignore_ascii_case("off") {
+        return Ok(0);
+    }
     let matcher = match Matcher::new(&cfg) {
         Ok(m) => m,
         Err(e) => {
@@ -36,7 +39,15 @@ pub fn commit_msg(path: &Path) -> Result<i32> {
     };
     let input = std::fs::read_to_string(path)
         .with_context(|| format!("reading commit message {}", path.display()))?;
-    let result = clean_text(&input, TextKind::Commit, &matcher, false);
+    let (result, llm_findings) = crate::llm::clean_text_with_llm(
+        &input,
+        TextKind::Commit,
+        &matcher,
+        false,
+        &cfg,
+        "commit",
+        false,
+    );
     if result.changed() {
         util::write_atomic(path, result.text.as_bytes())?;
         if verbose_requested() {
@@ -46,6 +57,19 @@ pub fn commit_msg(path: &Path) -> Result<i32> {
                     r.line, r.finding.brand, r.finding.rule, r.text
                 );
             }
+            for f in &llm_findings {
+                eprintln!(
+                    "shameless: llm suggestion line {} ({}, {}, {:.2}): {}",
+                    f.line, f.brand, f.rule, f.confidence, f.text
+                );
+            }
+        }
+    } else if verbose_requested() {
+        for f in &llm_findings {
+            eprintln!(
+                "shameless: llm suggestion line {} ({}, {}, {:.2}): {}",
+                f.line, f.brand, f.rule, f.confidence, f.text
+            );
         }
     }
     Ok(0)
@@ -53,7 +77,7 @@ pub fn commit_msg(path: &Path) -> Result<i32> {
 
 pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config) -> Result<i32> {
     let mode = cfg.pre_push.to_ascii_lowercase();
-    if mode == "off" || skip_requested() {
+    if !cfg.enabled || mode == "off" || skip_requested() {
         return Ok(0);
     }
     let mut input = String::new();
@@ -107,7 +131,7 @@ pub fn pre_push_locked(remote: &str, url: &str, matcher: &Matcher, cfg: &Config)
 
         if branch_mode != "off" && local_ref.starts_with("refs/heads/") {
             let branch = &local_ref["refs/heads/".len()..];
-            if let Some(hit) = crate::rules::branch_agent(branch) {
+            if let Some(hit) = crate::rules::branch_agent_with(branch, &cfg.extra_branch_prefixes) {
                 branch_findings.push(ScanFinding {
                     source: "branch".to_string(),
                     commit: None,

@@ -183,9 +183,9 @@ Harnesses without an external hook system remain covered by their config switch,
 ## CLI reference
 
 ```text
-shameless scan [FILE...] [--commits RANGE | --branch NAME | --title TEXT] [--kind commit|body] [--json] [--quiet] [--aggressive]
+shameless scan [FILE...] [--commits RANGE | --branch NAME | --title TEXT] [--kind commit|body] [--json] [--quiet] [--aggressive] [--llm]
 shameless agents [--all] [--json]
-shameless filter [FILE] [--kind commit|body] [--report] [--aggressive]
+shameless filter [FILE] [--kind commit|body] [--report] [--aggressive] [--llm]
 shameless hook commit-msg <FILE>
 shameless hook pre-push <REMOTE> <URL>
 shameless hook pretooluse --protocol <claude|codex|gemini|antigravity|cursor|copilot|qoder|codebuddy|devin|droid>
@@ -215,17 +215,49 @@ shameless rewrite [--range REV-RANGE|--all] [--dry-run]
 Each repo can commit a `.shameless.toml` at its root (or nearest ancestor inside the repo). It layers over user config: scalar fields override when present; `extra_brands`, `extra_domains`, `extra_patterns`, and `ignore_patterns` append.
 
 ```toml
-mode = "attribution"      # "aggressive" also strips any line mentioning a known vendor
-pre_push = "block"        # "block" | "warn" | "off"
-branch_names = "warn"     # "warn" | "block" | "off"  (claude/, codex/, ... branch prefixes)
+enabled = true             # false disables automatic hooks/shims/native hooks/Action for this repo
+commit_msg = "clean"       # "clean" | "off" (commit-msg hook toggle)
+shims = true               # false disables git/gh/glab shim rewriting for this repo
+mode = "attribution"       # "aggressive" also strips any line mentioning a known vendor
+pre_push = "block"         # "block" | "warn" | "off"
+branch_names = "warn"      # "warn" | "block" | "off"  (claude/, codex/, ... branch prefixes)
 check_identities = "block" # "block" | "warn" | "off" (known AI bot author/committer)
-strip_no_verify = false   # true: git shim removes --no-verify from `git commit`
+strip_no_verify = false    # true: git shim removes --no-verify from `git commit`
 
-extra_brands = []         # e.g. ["AcmeAI"]
-extra_domains = []        # e.g. ["acme-ai.example"]
-extra_patterns = []       # regexes matched against trimmed lines; matching lines removed
-ignore_patterns = []      # regexes matched against trimmed lines; matching lines kept
+extra_brands = []          # e.g. ["AcmeAI"] (aliases/names in trailers, footers, identities)
+extra_domains = []         # e.g. ["acme-ai.example"]
+extra_emails = []          # exact agent emails, e.g. ["bot@acme-ai.example"]
+extra_trailer_keys = []    # custom attribution trailer tags, e.g. ["X-MyAgent-Trailer"]
+extra_branch_prefixes = [] # custom branch prefixes, e.g. ["mybot"] for mybot/fix
+extra_patterns = []        # regexes matched against trimmed lines; matching lines removed
+ignore_patterns = []       # regexes matched against trimmed lines; matching lines kept
 ```
+
+Per-repo vs user config: put repo-wide policy in `.shameless.toml` at the repo root (scalars override, lists append). Good repo-level settings are toggles (`enabled`, `commit_msg`, `shims`), `mode`, `pre_push`, branch/identity policy, team-specific `extra_*`/`ignore_patterns`, and `llm` enable/mode/targets. Keep machine-specific settings (LLM endpoint/model/API key env, global shell/hook behavior) in the user config.
+
+### Optional local LLM second stage
+
+Regex/Aho-Corasick remains the deterministic primary. An optional local model can catch paraphrased/unknown vendor attribution in bodies, comments, titles, reviews, releases, and discussions (and commit messages only if `"commit"` is in `llm.targets`). Supports **OpenAI-compatible**, **Anthropic-compatible**, and **Gemini-compatible** endpoints:
+
+```toml
+[llm]
+enabled = false
+provider = "openai-compatible"   # or "anthropic-compatible" | "gemini-compatible"
+endpoint = "http://127.0.0.1:11434/v1"
+model = "qwen2.5:1.5b-instruct"
+timeout_ms = 1500
+mode = "suggest"                 # report only; "remove" is explicit opt-in
+min_confidence = 0.85
+max_chars = 4000
+targets = ["body", "title", "comment", "review", "release", "discussion"]
+cache = true
+```
+
+- Provider URL/body shapes: OpenAI `/chat/completions`, Anthropic `/messages` (`anthropic-version`), Gemini `/models/<model>:generateContent`.
+- `SHAMELESS_LLM_API_KEY` is sent when set (`Authorization: Bearer`, `x-api-key`, or `x-goog-api-key` depending on provider).
+- Fails open on errors/timeouts; only candidate footer/trailer-like lines that regex didn't already match are sent; fenced code, human trailers, and ordinary clean lines are skipped.
+- Returns strict JSON verdicts; line IDs are validated, confidence threshold applied, and removal only happens in `mode = "remove"`. `--llm` on `scan`/`filter` forces the stage for that invocation (suggest/report semantics still follow config mode).
+- Source-by-source research notes and added patterns: [`docs/attribution-research.md`](docs/attribution-research.md).
 
 `aggressive` mode is opt-in: it removes entire lines that merely mention a vendor (including prose). Default mode is construct-based to avoid damaging legitimate messages. Fenced code blocks are never rewritten.
 
@@ -265,7 +297,7 @@ jobs:
   shameless:
     runs-on: ubuntu-latest
     steps:
-      - uses: hongkongkiwi-ai-lab/no-shameless-promotion@v0.1.0
+      - uses: hongkongkiwi-ai-lab/no-shameless-promotion@v0.2.0
         with:
           github_token: ${{ github.token }}
           fix_body: 'true'
@@ -328,7 +360,7 @@ cargo run -- --help
 
 Layout: `src/rules.rs` rule database + matcher, `src/filter.rs` commit/body sanitizer, `src/scan.rs` scanner, `src/hook.rs` git hooks, `src/shim.rs` git/gh/glab interception, `src/agent_hooks.rs` native-hook protocol adapter, `src/native.rs` harness hook config install/remove, `src/agents.rs` 32-agent detection registry, `src/doctor.rs` harness config repair, `src/install.rs` install/uninstall/scripts, `src/action.rs` GitHub Actions, `src/serve.rs` webhook server, `src/mcp.rs` MCP stdio proxy.
 
-Gap analysis: [`docs/gap-analysis.md`](docs/gap-analysis.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md).
+Gap analysis: [`docs/gap-analysis.md`](docs/gap-analysis.md). Attribution research: [`docs/attribution-research.md`](docs/attribution-research.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md).
 
 Harness hook references used while building this: [Claude Code hooks](https://code.claude.com/docs/en/hooks), [Codex hooks](https://learn.chatgpt.com/docs/hooks), [Gemini CLI hooks](https://geminicli.com/docs/hooks/reference/), [Antigravity hooks](https://antigravity.google/docs/hooks/), [Cursor hooks](https://cursor.com/docs/agent/hooks), [Copilot hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference), [Freebuff attribution source](https://github.com/CodebuffAI/freebuff/blob/main/common/src/tools/params/tool/run-terminal-command.ts), [Qoder hooks](https://docs.qoder.com/cli/hooks), [CodeBuddy hooks](https://www.codebuddy.ai/docs/cli/hooks), [Devin hooks](https://docs.devin.ai/cli/extensibility/hooks/overview), [Factory Droid hooks](https://docs.factory.com/harness/hooks), [Grok Build hooks](https://docs.grok.com/build/features/hooks), [Goose hooks](https://goose-docs.ai/docs/guides/context-engineering/hooks/).
 

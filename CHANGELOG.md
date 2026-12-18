@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-12-18
+
+### Attribution research + optional LLM + custom config
+
+- Expanded rule DB from public detector tables/vendor docs (hundreds of identities/footers/trailers, hidden PR markers, run/session links, model-name footers, anonymous AI disclosures, zero-width/Unicode obfuscation, generic unknown AI bot fallback).
+- Custom tags: `extra_trailer_keys`, `extra_emails`, `extra_branch_prefixes` plus existing `extra_brands`/`extra_domains`/`extra_patterns`/`ignore_patterns`.
+- Per-repo `.shameless.toml` toggles: `enabled`, `commit_msg`, `shims`, alongside policy/rule settings.
+- Optional local LLM stage: OpenAI-, Anthropic-, and Gemini-compatible providers, suggest/remove modes, confidence threshold, caching, timeout/fail-open; integrated into filter/scan/commit-msg/webhook/Action. Research notes in `docs/attribution-research.md`.
+- Tests: 72 unit + 23 integration; clippy clean; container/release validated.
+
 ## 0.1.0 — 2026-12-17
 
 Initial complete product.
@@ -18,4 +28,4 @@ Initial complete product.
 - GitHub Actions Docker action with body auto-fix, commit/identity checks, Compare API ranges, and event coverage.
 - Stdio MCP proxy sanitizing outward/commit tool arguments.
 - Documentation: README, native hooks guide, MCP proxy guide, webhook server guide, gap analysis, config example, GitHub workflow example.
-- 67 unit tests + 21 integration tests; validated on stable Rust, clippy clean, release binary ~4.5 MB, Docker image built with Apple Container.
+- 72 unit tests + 23 integration tests; validated on stable Rust, clippy clean, release binary ~4.5 MB, Docker image built with Apple Container.

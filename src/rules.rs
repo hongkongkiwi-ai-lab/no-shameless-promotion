@@ -32,14 +32,22 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "anthropic-claude",
         label: "Anthropic / Claude",
-        name_re: r"^(?:claude(?: (?:code|agent sdk|opus|sonnet|haiku|instant)(?: [0-9][a-z0-9._-]*)?| [0-9][a-z0-9._-]*(?: (?:opus|sonnet|haiku|instant))?)?(?: \([^)]*\))?|anthropic)$",
+        name_re: r"^(?:claude(?: code| agent sdk)?(?: (?:opus|sonnet|haiku|instant|fable|mythos)(?:[ -]?[0-9][a-z0-9._-]*)?)?(?: [0-9][a-z0-9._-]*(?: (?:opus|sonnet|haiku|instant|fable|mythos))?)?(?: \([^)]*\))?|(?:opus|sonnet|haiku|fable|mythos)(?:[ -]?[0-9][a-z0-9._-]*)?|anthropic(?:[- ]code[- ]agent)?(?:\[bot\])?|claude(?:\[bot\])?)$",
         domains: &[
             "anthropic.com",
             "claude.com",
             "claude.ai",
             "claude.com/claude-code",
+            "claude.ai/code",
         ],
-        emails: &["noreply@anthropic.com", "noreply@claude.com"],
+        emails: &[
+            "noreply@anthropic.com",
+            "claude@anthropic.com",
+            "noreply@claude.com",
+            "claude-bot@bun.sh",
+            "claude[bot]@users.noreply.github.com",
+            "anthropic-code-agent[bot]@users.noreply.github.com",
+        ],
         aliases: &[
             "claude code",
             "claude opus",
@@ -52,15 +60,29 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "openai-codex",
         label: "OpenAI / Codex",
-        name_re: r"^(?:codex(?: (?:cli|cloud))?(?: \([^)]*\))?|openai codex|openai|chatgpt(?: codex)?)$",
+        name_re: r"^(?:codex(?: (?:cli|cloud))?(?:\[bot\])?(?: \([^)]*\))?|openai codex|openai(?: code(?: agent)?)?|openai-code-agent\[bot\]|chatgpt(?: codex)?|chatgpt-codex-connector\[bot\]|gpt[- .]?[0-9][a-z0-9._-]*(?: codex)?|codex\[bot\])$",
         domains: &["openai.com", "chatgpt.com", "openai.com/codex"],
-        emails: &["noreply@openai.com"],
-        aliases: &["openai codex", "codex", "openai", "chatgpt"],
+        emails: &[
+            "noreply@openai.com",
+            "codex@openai.com",
+            "chatgpt-codex-connector[bot]@users.noreply.github.com",
+            "openai-code-agent[bot]@users.noreply.github.com",
+            "242516109+codex@users.noreply.github.com",
+        ],
+        aliases: &[
+            "openai codex",
+            "codex",
+            "openai",
+            "chatgpt",
+            "gpt-4",
+            "gpt-4o",
+            "gpt-5",
+        ],
     },
     BrandDef {
         id: "github-copilot",
         label: "GitHub Copilot",
-        name_re: r"^(?:github copilot(?: cli)?|copilot(?: cli)?|copilot-swe-agent\[bot\])$",
+        name_re: r"^(?:github copilot(?: cli)?|copilot(?: cli| autofix| rework)?(?:\[bot\])?|copilot-swe-agent\[bot\]|copilot-pull-request-reviewer\[bot\])$",
         domains: &[
             "copilot.github.com",
             "githubcopilot.com",
@@ -70,38 +92,58 @@ const BRANDS: &[BrandDef] = &[
         emails: &[
             "175728472+copilot@users.noreply.github.com",
             "copilot@users.noreply.github.com",
+            "copilot@github.com",
+            "copilot-rework@github.com",
             "copilot-swe-agent[bot]@users.noreply.github.com",
+            "198982749+copilot@users.noreply.github.com",
+            "223556219+copilot@users.noreply.github.com",
         ],
-        aliases: &["github copilot", "copilot"],
+        aliases: &["github copilot", "copilot", "copilot autofix"],
     },
     BrandDef {
         id: "cursor",
         label: "Cursor",
         name_re: r"^(?:cursor(?: agent| ai)?|anysphere)$",
         domains: &["cursor.com", "cursor.sh"],
-        emails: &["cursoragent@cursor.com"],
-        aliases: &["cursor agent", "cursor ai", "cursor"],
+        emails: &[
+            "cursoragent@cursor.com",
+            "ai@cursor.sh",
+            "cursor@cursor.sh",
+            "sos@cursor.sh",
+        ],
+        aliases: &[
+            "cursor agent",
+            "cursor ai",
+            "cursor",
+            "cursor bugbot",
+            "bugbot",
+        ],
     },
     BrandDef {
         id: "amp",
         label: "Amp (Sourcegraph)",
         name_re: r"^(?:amp(?: agent)?|sourcegraph amp|ampcode)$",
-        domains: &["ampcode.com"],
-        emails: &["amp@ampcode.com"],
+        domains: &["ampcode.com", "sourcegraph.com/amp"],
+        emails: &["amp@ampcode.com", "amp@sourcegraph.com"],
         aliases: &["ampcode", "amp agent", "sourcegraph amp", "amp"],
     },
     BrandDef {
         id: "aider",
         label: "Aider",
         name_re: r"^(?:aider(?: \([^)]*\))?|aider ai)$",
-        domains: &["aider.chat"],
-        emails: &["aider@aider.chat", "noreply@aider.chat"],
+        domains: &["aider.chat", "aider.dev"],
+        emails: &[
+            "aider@aider.chat",
+            "noreply@aider.chat",
+            "aider@aider.dev",
+            "noreply@aider.dev",
+        ],
         aliases: &["aider"],
     },
     BrandDef {
         id: "google-gemini",
         label: "Google Gemini / Jules / Antigravity",
-        name_re: r"^(?:gemini(?: cli| code assist)?(?: [0-9][a-z0-9._-]*)?(?: \([^)]*\))?|google gemini(?: cli)?|antigravity(?:[- ](?:cli|manager))?|google[- ]labs[- ]jules(?:\[bot\])?|google jules|jules(?: ai)?)$",
+        name_re: r"^(?:gemini(?: cli| code assist)?(?: [0-9][a-z0-9._-]*)?(?: \([^)]*\))?|google gemini(?: cli)?|antigravity(?:[- ](?:cli|manager))?|google antigravity|(?:google[- ]labs[- ]jules|labs-code-app|jules-agent|jules)(?:\[bot\])?|google jules|jules(?: ai)?)$",
         domains: &[
             "gemini.google.com",
             "geminicli.com",
@@ -110,7 +152,14 @@ const BRANDS: &[BrandDef] = &[
             "antigravity.google",
             "antigravity.google.com",
         ],
-        emails: &[],
+        emails: &[
+            "gemini@google.com",
+            "gemini-code-assist@google.com",
+            "gemini-cli-agent@google.com",
+            "jules@google.com",
+            "176961590+gemini-code-assist[bot]@users.noreply.github.com",
+            "161369871+labs-code-app[bot]@users.noreply.github.com",
+        ],
         aliases: &[
             "gemini cli",
             "gemini code assist",
@@ -120,6 +169,8 @@ const BRANDS: &[BrandDef] = &[
             "antigravity manager",
             "antigravity",
             "google-labs-jules",
+            "labs-code-app",
+            "jules agent",
             "google labs jules",
             "google jules",
             "jules",
@@ -128,33 +179,57 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "devin",
         label: "Devin (Cognition)",
-        name_re: r"^(?:devin(?: ai)?|cognition devin|devin-ai-integration\[bot\])$",
-        domains: &["devin.ai"],
-        emails: &["devin-ai-integration[bot]@users.noreply.github.com"],
+        name_re: r"^(?:devin(?: ai)?(?:\[bot\])?|cognition devin|devin-ai(?:-integration)?\[bot\])$",
+        domains: &["devin.ai", "devin.com"],
+        emails: &[
+            "devin-ai-integration[bot]@users.noreply.github.com",
+            "devin@cognition.ai",
+            "devin@cognition-labs.com",
+        ],
         aliases: &["devin ai", "devin"],
     },
     BrandDef {
         id: "windsurf-codeium",
         label: "Windsurf / Codeium",
         name_re: r"^(?:windsurf(?: ai| cascade)?|codeium(?: ai)?)$",
-        domains: &["windsurf.com", "codeium.com"],
-        emails: &["noreply@windsurf.com"],
+        domains: &["windsurf.com", "codeium.com", "windsurf.ai"],
+        emails: &["noreply@windsurf.com", "windsurf@codeium.com"],
         aliases: &["windsurf", "codeium"],
     },
     BrandDef {
         id: "cline-roo-kilo",
         label: "Cline / Roo Code / Kilo Code",
-        name_re: r"^(?:cline(?: ai)?|roo code|kilocode|kilo code(?: ai)?)$",
-        domains: &["cline.bot", "roocode.com", "kilocode.ai"],
-        emails: &[],
-        aliases: &["cline", "roo code", "kilo code", "kilocode"],
+        name_re: r"^(?:cline(?: ai)?(?:\[bot\])?|roo(?:-?code)?(?:\[bot\])?|kiloconnect\[bot\]|kilocode\[bot\]|kilo(?:-?code)?(?: ai)?(?:\[bot\])?|roomote\[bot\])$",
+        domains: &[
+            "cline.bot",
+            "cline.ai",
+            "roocode.com",
+            "roomote.dev",
+            "kilocode.ai",
+            "kilo.ai",
+        ],
+        emails: &[
+            "cline@cline.bot",
+            "cline@cline.ai",
+            "roomote@roocode.com",
+            "roomote@roomote.dev",
+        ],
+        aliases: &[
+            "cline",
+            "roo code",
+            "roo-code",
+            "kilo code",
+            "kilocode",
+            "kiloconnect",
+            "roomote",
+        ],
     },
     BrandDef {
         id: "opencode",
         label: "OpenCode",
-        name_re: r"^(?:opencode|open code|opencode ai)$",
+        name_re: r"^(?:opencode(?: agent)?(?:\[bot\])?|open code|opencode ai)$",
         domains: &["opencode.ai", "opencode.dev"],
-        emails: &[],
+        emails: &["noreply@opencode.ai"],
         aliases: &["opencode", "open code"],
     },
     BrandDef {
@@ -162,23 +237,23 @@ const BRANDS: &[BrandDef] = &[
         label: "Replit",
         name_re: r"^(?:replit(?: agent)?|replit ai)$",
         domains: &["replit.com", "replit.dev"],
-        emails: &[],
+        emails: &["agent@replit.com"],
         aliases: &["replit agent", "replit"],
     },
     BrandDef {
         id: "lovable",
         label: "Lovable",
-        name_re: r"^(?:lovable|lovable ai)$",
+        name_re: r"^(?:lovable(?: dev| ai)?(?:\[bot\])?|gpt-engineer-app\[bot\]|gpt[- ]engineer(?: app)?)$",
         domains: &["lovable.dev", "lovable.app"],
         emails: &[],
-        aliases: &["lovable"],
+        aliases: &["lovable", "gpt engineer", "gpt-engineer-app"],
     },
     BrandDef {
         id: "bolt",
         label: "Bolt",
         name_re: r"^(?:bolt(?:\.new)?|bolt ai|stackblitz bolt)$",
         domains: &["bolt.new"],
-        emails: &[],
+        emails: &["bolt@stackblitz.com"],
         aliases: &["bolt.new", "stackblitz bolt", "bolt ai", "bolt"],
     },
     BrandDef {
@@ -186,7 +261,7 @@ const BRANDS: &[BrandDef] = &[
         label: "v0 (Vercel)",
         name_re: r"^(?:v0|v0 dev|vercel v0)$",
         domains: &["v0.dev", "v0.app"],
-        emails: &[],
+        emails: &["v0@vercel.com"],
         aliases: &["v0.dev", "v0"],
     },
     BrandDef {
@@ -200,17 +275,21 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "warp",
         label: "Warp",
-        name_re: r"^(?:warp(?: ai| agent)?)$",
+        name_re: r"^(?:warp(?: ai| agent)?(?:\[bot\])?|oz(?: agent)?|oz-by-warp\[bot\])$",
         domains: &["warp.dev"],
-        emails: &[],
-        aliases: &["warp ai", "warp agent", "warp"],
+        emails: &[
+            "agent@warp.dev",
+            "oz-agent@warp.dev",
+            "243557089+oz-by-warp[bot]@users.noreply.github.com",
+        ],
+        aliases: &["warp ai", "warp agent", "warp", "oz agent", "oz-by-warp"],
     },
     BrandDef {
         id: "continue",
         label: "Continue",
         name_re: r"^(?:continue(?:\.dev)?|continue (?:cli|ai)|continue(?:\[bot\])?)$",
         domains: &["continue.dev"],
-        emails: &["noreply@continue.dev"],
+        emails: &["noreply@continue.dev", "continue@continue.dev"],
         aliases: &["continue.dev", "continue cli", "continue ai"],
     },
     BrandDef {
@@ -230,40 +309,50 @@ const BRANDS: &[BrandDef] = &[
             "junie.jetbrains.com",
             "jetbrains.com/ai",
         ],
-        emails: &[],
-        aliases: &["jetbrains ai", "jetbrains-ai", "jetbrains junie", "junie"],
+        emails: &["junie@jetbrains.com"],
+        aliases: &[
+            "jetbrains ai",
+            "jetbrains-ai",
+            "jetbrains junie",
+            "junie",
+            "junie-agent",
+            "jetbrains-junie",
+        ],
     },
     BrandDef {
         id: "qodo",
         label: "Qodo / Codium",
         name_re: r"^(?:qodo(?: ai)?|codium(?: ai)?)$",
         domains: &["qodo.ai", "codium.ai"],
-        emails: &[],
-        aliases: &["qodo", "codium"],
+        emails: &["qodo@qodo.ai"],
+        aliases: &["qodo", "codium", "codiumai", "pr-agent", "pr agent"],
     },
     BrandDef {
         id: "cody",
         label: "Sourcegraph Cody",
         name_re: r"^(?:sourcegraph cody|cody(?: ai)?)$",
-        domains: &["sourcegraph.com/cody"],
-        emails: &[],
+        domains: &["sourcegraph.com/cody", "sourcegraph.com"],
+        emails: &["cody@sourcegraph.com", "cody-agent@sourcegraph.com"],
         aliases: &["sourcegraph cody", "cody ai", "cody"],
     },
     BrandDef {
         id: "droid",
         label: "Factory Droid",
-        name_re: r"^(?:factory droid|droid(?: ai)?)$",
+        name_re: r"^(?:factory droid(?:\[bot\])?|factory-droid\[bot\]|droid(?: ai)?)$",
         domains: &["factory.ai"],
         emails: &[],
-        aliases: &["factory droid", "droid ai", "droid"],
+        aliases: &["factory droid", "factory-droid", "droid ai", "droid"],
     },
     BrandDef {
         id: "augment",
         label: "Augment Code",
         name_re: r"^(?:augment code|augmentcode|augment ai)$",
         domains: &["augmentcode.com"],
-        emails: &[],
-        aliases: &["augment code", "augmentcode"],
+        emails: &[
+            "augment-code[bot]@users.noreply.github.com",
+            "augment[bot]@users.noreply.github.com",
+        ],
+        aliases: &["augment code", "augmentcode", "augment"],
     },
     BrandDef {
         id: "amazon-q",
@@ -275,15 +364,18 @@ const BRANDS: &[BrandDef] = &[
             "aws.amazon.com/codewhisperer",
         ],
         emails: &[],
-        aliases: &["amazon q", "aws q", "codewhisperer"],
+        aliases: &["amazon q", "aws q", "codewhisperer", "amazonq"],
     },
     BrandDef {
         id: "qoder",
         label: "Qoder",
-        name_re: r"^(?:qoder)$",
+        name_re: r"^(?:qoder(?: ai)?(?:\[bot\])?|qoderai\[bot\])$",
         domains: &["qoder.com"],
-        emails: &[],
-        aliases: &["qoder"],
+        emails: &[
+            "qoder_ai@qoder.com",
+            "qoderai[bot]@users.noreply.github.com",
+        ],
+        aliases: &["qoder", "qoderai"],
     },
     BrandDef {
         id: "codebuddy",
@@ -296,10 +388,15 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "qwen",
         label: "Qwen Code",
-        name_re: r"^(?:qwen code|qwen-code|qwen)$",
-        domains: &["qwenlm.github.io", "qwen.ai"],
-        emails: &[],
-        aliases: &["qwen code", "qwen-code", "qwen"],
+        name_re: r"^(?:qwen(?: code)?(?:\[bot\])?|qwen-code|qwen-coder)$",
+        domains: &[
+            "qwenlm.github.io",
+            "qwen.ai",
+            "alibabacloud.com",
+            "craft.do",
+        ],
+        emails: &["qwen-coder@alibabacloud.com", "agents-noreply@craft.do"],
+        aliases: &["qwen code", "qwen-code", "qwen-coder", "qwen"],
     },
     BrandDef {
         id: "codebuff-freebuff",
@@ -312,26 +409,39 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "xai-grok",
         label: "xAI / Grok",
-        name_re: r"^(?:grok(?: code| cli)?|xai|xai grok)$",
+        name_re: r"^(?:grok(?: code(?: fast)?| cli| build)?(?:\[bot\])?|xai|xai grok)$",
         domains: &["x.ai", "grok.com", "grok.x.ai"],
-        emails: &[],
-        aliases: &["grok code", "grok cli", "grok", "xai"],
+        emails: &["grok@x.ai"],
+        aliases: &[
+            "grok code",
+            "grok code fast",
+            "grok cli",
+            "grok build",
+            "grok",
+            "xai",
+        ],
     },
     BrandDef {
         id: "moonshot-kimi",
         label: "Moonshot Kimi",
         name_re: r"^(?:kimi(?: code| cli| k[0-9][a-z0-9._-]*)?|moonshot ai|moonshot)$",
-        domains: &["moonshot.cn", "kimi.moonshot.cn", "kimi.ai"],
+        domains: &["moonshot.cn", "moonshot.ai", "kimi.moonshot.cn", "kimi.ai"],
         emails: &[],
         aliases: &["kimi cli", "kimi code", "kimi", "moonshot ai"],
     },
     BrandDef {
         id: "openhands",
         label: "OpenHands",
-        name_re: r"^(?:openhands|open devin|opendevin)$",
+        name_re: r"^(?:openhands(?: ai|-agent)?(?:\[bot\])?|open devin|opendevin(?:\[bot\])?)$",
         domains: &["all-hands.dev", "openhands.dev"],
         emails: &["openhands@all-hands.dev"],
-        aliases: &["openhands", "open devin", "opendevin"],
+        aliases: &[
+            "openhands",
+            "openhands-ai",
+            "openhands-agent",
+            "open devin",
+            "opendevin",
+        ],
     },
     BrandDef {
         id: "zhipu-zcode",
@@ -344,18 +454,18 @@ const BRANDS: &[BrandDef] = &[
     BrandDef {
         id: "trae",
         label: "Trae",
-        name_re: r"^(?:trae(?: ai| ide)?)$",
+        name_re: r"^(?:trae(?: ai| ide|-agent)?(?:\[bot\])?|trae-ai\[bot\])$",
         domains: &["trae.ai", "trae.cn"],
         emails: &[],
-        aliases: &["trae ai", "trae ide", "trae"],
+        aliases: &["trae ai", "trae ide", "trae agent", "trae"],
     },
     BrandDef {
         id: "sweep",
         label: "Sweep AI",
         name_re: r"^(?:sweep(?: ai)?)$",
         domains: &["sweep.dev", "sweepai.com"],
-        emails: &[],
-        aliases: &["sweep ai", "sweep"],
+        emails: &["sweep@sweep.dev"],
+        aliases: &["sweep ai", "sweep", "sweepai"],
     },
     BrandDef {
         id: "codegeex",
@@ -418,40 +528,227 @@ const BRANDS: &[BrandDef] = &[
         label: "CodeRabbit",
         name_re: r"^(?:coderabbit(?: ai)?)$",
         domains: &["coderabbit.ai"],
-        emails: &[],
-        aliases: &["coderabbit"],
+        emails: &[
+            "noreply@coderabbit.ai",
+            "coderabbitai[bot]@users.noreply.github.com",
+        ],
+        aliases: &["coderabbit", "coderabbitai"],
     },
     BrandDef {
         id: "greptile",
         label: "Greptile",
         name_re: r"^(?:greptile(?: ai)?)$",
         domains: &["greptile.com"],
-        emails: &[],
-        aliases: &["greptile"],
+        emails: &["greptile-apps[bot]@users.noreply.github.com"],
+        aliases: &["greptile", "greptile-apps"],
     },
     BrandDef {
         id: "ellipsis",
         label: "Ellipsis",
         name_re: r"^(?:ellipsis(?: ai)?)$",
         domains: &["ellipsis.dev"],
-        emails: &[],
-        aliases: &["ellipsis"],
+        emails: &["ellipsis-dev[bot]@users.noreply.github.com"],
+        aliases: &["ellipsis", "ellipsis-dev"],
     },
     BrandDef {
         id: "sourcery",
         label: "Sourcery",
         name_re: r"^(?:sourcery(?: ai)?)$",
         domains: &["sourcery.ai"],
-        emails: &[],
-        aliases: &["sourcery"],
+        emails: &["sourcery-ai[bot]@users.noreply.github.com"],
+        aliases: &["sourcery", "sourcery-ai"],
     },
     BrandDef {
         id: "goose",
         label: "Block Goose",
-        name_re: r"^(?:block goose|goose(?: ai)?)$",
+        name_re: r"^(?:block goose|goose(?: ai)?(?:\[bot\])?)$",
         domains: &["block.github.io/goose"],
-        emails: &[],
+        emails: &["goose[bot]@users.noreply.github.com"],
         aliases: &["block goose", "goose ai", "goose"],
+    },
+    BrandDef {
+        id: "mistral-vibe",
+        label: "Mistral Vibe",
+        name_re: r"^(?:mistral vibe|vibe|mistral codestral|codestral)$",
+        domains: &["mistral.ai"],
+        emails: &["vibe@mistral.ai"],
+        aliases: &["mistral vibe", "vibe"],
+    },
+    BrandDef {
+        id: "ibm-bob",
+        label: "IBM Bob",
+        name_re: r"^(?:ibm bob|bob ai)$",
+        domains: &["ibm.com/bob"],
+        emails: &[],
+        aliases: &["ibm bob"],
+    },
+    BrandDef {
+        id: "pi",
+        label: "Pi Coding Agent",
+        name_re: r"^(?:pi(?: coding agent)?(?: v?[0-9]+\.[0-9]+\.[0-9]+)?)$",
+        domains: &[],
+        emails: &[],
+        aliases: &["pi coding agent"],
+    },
+    BrandDef {
+        id: "openwork",
+        label: "OpenWork",
+        name_re: r"^(?:openwork)$",
+        domains: &[],
+        emails: &[],
+        aliases: &["openwork"],
+    },
+    BrandDef {
+        id: "blackbox-ai",
+        label: "Blackbox AI",
+        name_re: r"^(?:blackbox(?: ai)?(?:\[bot\])?)$",
+        domains: &["blackbox.ai"],
+        emails: &[],
+        aliases: &["blackbox ai", "blackbox"],
+    },
+    BrandDef {
+        id: "codegpt",
+        label: "CodeGPT",
+        name_re: r"^(?:codegpt(?:\[bot\])?)$",
+        domains: &["codegpt.co"],
+        emails: &[],
+        aliases: &["codegpt"],
+    },
+    BrandDef {
+        id: "gitlab-duo",
+        label: "GitLab Duo",
+        name_re: r"^(?:gitlab duo(?:\[bot\])?|gitlab-duo\[bot\])$",
+        domains: &["about.gitlab.com/duo"],
+        emails: &[],
+        aliases: &["gitlab duo", "gitlab-duo"],
+    },
+    BrandDef {
+        id: "atlassian-rovo",
+        label: "Atlassian Rovo Dev",
+        name_re: r"^(?:atlassian rovo(?: dev)?|rovo dev|atlassian-rovo(?:-dev)?)$",
+        domains: &[],
+        emails: &[],
+        aliases: &["atlassian rovo", "rovo dev"],
+    },
+    BrandDef {
+        id: "cosine-genie",
+        label: "Cosine Genie",
+        name_re: r"^(?:cosine genie|genie(?:\[bot\])?)$",
+        domains: &["cosine.sh"],
+        emails: &[],
+        aliases: &["cosine genie"],
+    },
+    BrandDef {
+        id: "aether",
+        label: "Aether AI",
+        name_re: r"^(?:aether(?:[_-]ai)?(?:[_-]agent)?)$",
+        domains: &["tryaether.ai"],
+        emails: &[],
+        aliases: &["aether ai"],
+    },
+    BrandDef {
+        id: "abacus-ai",
+        label: "Abacus AI",
+        name_re: r"^(?:abacus(?: ai)?(?:\[bot\])?|deep-agent\[bot\])$",
+        domains: &["abacus.ai"],
+        emails: &[],
+        aliases: &["abacus ai", "deep-agent"],
+    },
+    BrandDef {
+        id: "same-dev",
+        label: "Same.dev",
+        name_re: r"^(?:same(?:\.dev)?(?:-dev)?(?:\[bot\])?)$",
+        domains: &["same.dev"],
+        emails: &[],
+        aliases: &["same.dev", "same-dev"],
+    },
+    BrandDef {
+        id: "traycer",
+        label: "Traycer AI",
+        name_re: r"^(?:traycer(?: ai)?(?:\[bot\])?|traycer-ai\[bot\])$",
+        domains: &["traycer.ai"],
+        emails: &[],
+        aliases: &["traycer", "traycer ai"],
+    },
+    BrandDef {
+        id: "zencoder",
+        label: "Zencoder",
+        name_re: r"^(?:zencoder(?:\[bot\])?)$",
+        domains: &["zencoder.ai"],
+        emails: &[],
+        aliases: &["zencoder"],
+    },
+    BrandDef {
+        id: "forgecode",
+        label: "ForgeCode",
+        name_re: r"^(?:forgecode(?:\[bot\])?)$",
+        domains: &["forgecode.dev"],
+        emails: &[],
+        aliases: &["forgecode"],
+    },
+    BrandDef {
+        id: "fine-dev",
+        label: "Fine.dev",
+        name_re: r"^(?:fine(?:-dev)?(?:\[bot\])?)$",
+        domains: &["fine.dev"],
+        emails: &[],
+        aliases: &["fine.dev", "fine-dev"],
+    },
+    BrandDef {
+        id: "leap-new",
+        label: "Leap.new",
+        name_re: r"^(?:leap(?:\.new)?(?:\[bot\])?)$",
+        domains: &["leap.new"],
+        emails: &[],
+        aliases: &["leap.new", "leap new"],
+    },
+    BrandDef {
+        id: "letta-code",
+        label: "Letta Code",
+        name_re: r"^(?:letta(?: code|\[bot\])?|letta-code\[bot\])$",
+        domains: &["letta.com"],
+        emails: &[],
+        aliases: &["letta code", "letta"],
+    },
+    BrandDef {
+        id: "mentat",
+        label: "Mentat",
+        name_re: r"^(?:mentat(?: ai)?(?:\[bot\])?)$",
+        domains: &["mentat.ai"],
+        emails: &[],
+        aliases: &["mentat"],
+    },
+    BrandDef {
+        id: "plandex",
+        label: "Plandex",
+        name_re: r"^(?:plandex(?:\[bot\])?)$",
+        domains: &["plandex.ai"],
+        emails: &[],
+        aliases: &["plandex"],
+    },
+    BrandDef {
+        id: "mux",
+        label: "Mux (Coder)",
+        name_re: r"^(?:mux(?:\[bot\])?)$",
+        domains: &["coder.com"],
+        emails: &["mux@coder.com"],
+        aliases: &["mux"],
+    },
+    BrandDef {
+        id: "tink",
+        label: "Tink",
+        name_re: r"^(?:tink(?:\[bot\])?)$",
+        domains: &[],
+        emails: &["tink-bot@kolaente.de"],
+        aliases: &["tink"],
+    },
+    BrandDef {
+        id: "kiro",
+        label: "Kiro",
+        name_re: r"^(?:kiro(?:\[bot\])?)$",
+        domains: &["kiro.dev"],
+        emails: &[],
+        aliases: &["kiro"],
     },
 ];
 
@@ -465,6 +762,7 @@ const ALWAYS_TRAILER_KEYS: &[&str] = &[
     "amp-thread",
     "amp-thread-url",
     "agent-logs-url",
+    "claude-session",
     "replit-commit-author",
     "replit-commit-session-id",
     "entire-metadata",
@@ -497,6 +795,7 @@ const KNOWN_TRAILER_KEYS: &[&str] = &[
     "developed-by",
     "co-author",
     "coauthor",
+    "commit",
     "assisted-with",
     "x-agent",
     "ai-agent",
@@ -511,13 +810,14 @@ const IDENTITY_ONLY_TRAILER_KEYS: &[&str] = &[
     "coauthored-by",
     "co-author",
     "coauthor",
+    "commit",
 ];
 
 fn re_trailer() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?i)^\s*[*_`]*\s*(?P<key>co-authored-by|co-authored|coauthored-by|co-author|coauthor|made-with|generated-by|generated-with|generated-using|assisted-by|assisted-with|authored-by|written-by|created-with|created-by|powered-by|built-with|built-by|made-by|developed-by|x-agent|ai-agent|ai-assisted|agent|tool|amp-thread-id|amp-thread|amp-thread-url|agent-logs-url|replit-commit-author|replit-commit-session-id|entire-metadata|entire-metadata-task|entire-strategy|entire-session|entire-condensation|entire-source-ref|entire-checkpoint|entire-agent)\s*[*_`]*\s*:\s*[*_`]*\s*(?P<value>.*)$",
+            r"(?i)^\s*[*_`]*\s*(?P<key>co-authored-by|co-authored|coauthored-by|co-author|coauthor|made-with|generated-by|generated-with|generated-using|assisted-by|assisted-with|authored-by|written-by|created-with|created-by|powered-by|built-with|built-by|made-by|developed-by|x-agent|ai-agent|ai-assisted|agent|tool|amp-thread-id|amp-thread|amp-thread-url|agent-logs-url|claude-session|commit|replit-commit-author|replit-commit-session-id|entire-metadata|entire-metadata-task|entire-strategy|entire-session|entire-condensation|entire-source-ref|entire-checkpoint|entire-agent)\s*[*_`]*\s*:\s*[*_`]*\s*(?P<value>.*)$",
         )
         .expect("valid trailer regex")
     })
@@ -527,7 +827,7 @@ fn re_footer() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?i)^(?:(?:this|the)\s+)?(?:(?:pull request|pr|commit|issue|patch|change|changes|message|content|code|docs?|output|work|agent|review|comment)\s+)?(?:was\s+|were\s+)?(?:generated|written|created|made|authored|built|powered|crafted|produced|assisted|co-authored|suggested|maintained|reviewed|developed|coded|edited|refactored|automated|optimized|scaffolded|drafted|prepared)\s+(?:with|by|using|via)\b",
+            r"(?i)^\s*(?:[*_>`-]+\s*)*(?:(?:this|the)\s+)?(?:(?:pull request|pr|commit|issue|patch|change|changes|message|content|code|docs?|output|work|agent|review|comment|branch|release|task)\s+)?(?:was\s+|were\s+)?(?:automatically\s+|auto-\s*)?(?:generated|written|created|made|authored|built|powered|crafted|produced|assisted|co-authored|suggested|maintained|reviewed|developed|coded|edited|refactored|automated|optimized|scaffolded|drafted|prepared|vibed|wrote)\b(?:\s+(?:this|the)(?:\s+(?:change|changes|code|file|files|commit|pr|pull request|issue|patch|feature|tests?|docs?|script|release|branch|comment|review))?)?\s+(?:automatically\s+|partially\s+|entirely\s+)?(?:with|by|using|via)\b",
         )
         .expect("valid footer regex")
     })
@@ -563,6 +863,193 @@ fn re_ai_disclosure() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r"(?i)^\s*AI[\s-]*(?:disclosure|assistance|usage|use)\s*:")
             .expect("valid disclosure regex")
+    })
+}
+
+fn re_custom_trailer() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*[*_`]*\s*(?P<key>[A-Za-z][A-Za-z0-9 _-]{1,60})\s*[*_`]*\s*:\s*[*_`]*\s*(?P<value>.*)$")
+            .expect("valid custom trailer regex")
+    })
+}
+
+fn re_anonymous_ai() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|\b)(?:an?\s+)?(?:ai|a\.i\.|llm|genai|artificial intelligence|coding agent|coding assistant|reasoning model|language model)(?:\b|$)").expect("valid anonymous ai regex")
+    })
+}
+
+fn re_claude_session() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:claude-session\s*:|claude\.ai/code/session_)")
+            .expect("valid claude session regex")
+    })
+}
+
+fn re_agent_run_links() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*(?:\*\*)?(?:link to\s+\w+\s+run\s*:|requested by\s*:)?.*https?://(?:app\.devin\.ai/sessions/[0-9a-f]{8,}|chatgpt\.com/codex/tasks/task_[\w-]+|cursor\.com/background-agent\?bcId=bc-[\w-]+|jules\.google\.com/task/\d+|claude\.ai/code/session_[\w-]+)").expect("valid run links regex")
+    })
+}
+
+fn re_auto_pr_line() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*(?:[*_>]+\s*)?PR created automatically by\b")
+            .expect("valid auto PR regex")
+    })
+}
+
+fn re_disclosure_line() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*(?:[-*]\s*)?(?:\[[xX]\]\s*)?(?:AI[- ]assisted:\s*yes\b|AI\s+assistance:\s*(?:yes|true|used|enabled|claude|copilot|cursor|codex|gemini|openai|anthropic|ai|llm|gpt)\b|Model:\s*(?:GPT[- .]?\d|Claude|OpenAI|Codex|Gemini|Opus|Sonnet|Haiku|DeepSeek|Qwen|Mistral|Grok|o[134](?:[- .]|$))\S*|LLM[- ]assisted\b|AI\s+generated\b)").expect("valid disclosure regex")
+    })
+}
+
+fn re_agent_prompt_line() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)^\s*(?:Ask|Have)\s+Claude\s+(?:to\s+)?(?:implement|write|create|build|generate|add|refactor)\b|^\s*Changes auto-committed by Conductor\b").expect("valid prompt line regex")
+    })
+}
+
+pub fn normalize_obfuscated(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\u{200b}'..='\u{200f}'
+            | '\u{2060}'
+            | '\u{feff}'
+            | '\u{00ad}'
+            | '\u{180e}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}' => {}
+            '\u{2010}'..='\u{2015}'
+            | '\u{2212}'
+            | '\u{2043}'
+            | '\u{fe58}'
+            | '\u{fe63}'
+            | '\u{ff0d}' => out.push('-'),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn generic_bot_login(local: &str) -> Option<(&'static str, &'static str)> {
+    let lower = local.to_lowercase();
+    let core = lower.strip_suffix("[bot]").unwrap_or(&lower);
+    let non_ai = [
+        "dependabot",
+        "renovate",
+        "github-actions",
+        "pre-commit-ci",
+        "release-please",
+        "codecov",
+        "snyk",
+        "allcontributors",
+        "mergify",
+        "sonarcloud",
+        "deepsource",
+        "imgbot",
+        "stale",
+        "greenkeeper",
+        "kotlin",
+        "rustbot",
+        "bors",
+        "kodiak",
+        "web-flow",
+        "copilot",
+        "claude",
+        "codex",
+        "cursor",
+        "gemini",
+        "jules",
+        "coderabbit",
+        "ellipsis",
+        "sourcery",
+        "coder",
+        "cubic-dev-ai",
+        "autofix-nonai",
+    ];
+    if non_ai.iter().any(|n| lower.contains(n)) {
+        return None;
+    }
+    if core.contains("-coding-agent")
+        || core.contains("-code-agent")
+        || core.contains("-swe-agent")
+        || core.contains("-triage-agent")
+        || core.contains("-builder-agent")
+        || core.ends_with("-ai")
+        || core.starts_with("ai-")
+        || (lower.contains("[bot]") && core.ends_with("-agent"))
+    {
+        return Some(("ai-agent", "AI agent"));
+    }
+    None
+}
+
+fn model_brand_terms(lower: &str) -> Option<BrandHit> {
+    let groups: &[(&[&str], &str, &str)] = &[
+        (
+            &[
+                "claude",
+                "anthropic",
+                "opus",
+                "sonnet",
+                "haiku",
+                "fable",
+                "mythos",
+            ],
+            "anthropic-claude",
+            "Anthropic / Claude",
+        ),
+        (
+            &[
+                "codex", "openai", "chatgpt", "gpt-4", "gpt-5", "gpt-4o", "gpt",
+            ],
+            "openai-codex",
+            "OpenAI / Codex",
+        ),
+        (
+            &["gemini", "antigravity", "jules"],
+            "google-gemini",
+            "Google Gemini / Jules / Antigravity",
+        ),
+        (&["qwen"], "qwen", "Qwen Code"),
+        (&["kimi", "moonshot"], "moonshot-kimi", "Moonshot Kimi"),
+        (
+            &["glm", "zhipu", "zcode"],
+            "zhipu-zcode",
+            "Z.ai / ZCode / Zhipu AI",
+        ),
+        (&["grok", "xai"], "xai-grok", "xAI / Grok"),
+        (&["mistral", "codestral"], "mistral-vibe", "Mistral Vibe"),
+    ];
+    for (terms, id, label) in groups {
+        for t in *terms {
+            if contains_bounded(lower, t) {
+                return Some(BrandHit {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn re_hidden_comment_marker() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:start|end)\s+copilot\s+coding\s+agent|this\s+is\s+an\s+auto[- ]generated\s+comment|auto[- ]generated\s+comment|greptile_comment|greptile_other|walkthrough_start|tips_start|issue_comment|graphite|review\s+notes\s+by\s+coderabbit|coderabbitai|llm[- ]generated\s+comment").expect("valid hidden comment regex")
     })
 }
 
@@ -605,6 +1092,27 @@ pub fn branch_agent(branch: &str) -> Option<BrandHit> {
         id: id.to_string(),
         label: label.to_string(),
     })
+}
+
+/// Like `branch_agent`, plus user-configured extra prefixes from `.shameless.toml`.
+pub fn branch_agent_with(branch: &str, extras: &[String]) -> Option<BrandHit> {
+    if let Some(hit) = branch_agent(branch) {
+        return Some(hit);
+    }
+    let b = branch.trim();
+    let b = b.strip_prefix("refs/heads/").unwrap_or(b);
+    let (first, _) = b.split_once('/')?;
+    let first_l = first.to_ascii_lowercase();
+    for ex in extras {
+        let ex_t = ex.trim();
+        if !ex_t.is_empty() && ex_t.to_ascii_lowercase() == first_l {
+            return Some(BrandHit {
+                id: "custom-branch".to_string(),
+                label: ex_t.to_string(),
+            });
+        }
+    }
+    None
 }
 
 pub fn is_horizontal_rule(line: &str) -> bool {
@@ -744,6 +1252,44 @@ fn noreply_local_brand(local: &str) -> Option<&'static str> {
         ("freebuff", "codebuff-freebuff"),
         ("kimi", "moonshot-kimi"),
         ("grok", "xai-grok"),
+        ("qoder", "qoder"),
+        ("qoderai", "qoder"),
+        ("kilo", "cline-roo-kilo"),
+        ("kiloconnect", "cline-roo-kilo"),
+        ("roo", "cline-roo-kilo"),
+        ("roomote", "cline-roo-kilo"),
+        ("warp", "warp"),
+        ("oz-by-warp", "warp"),
+        ("lovable", "lovable"),
+        ("gpt-engineer", "lovable"),
+        ("sweep", "sweep"),
+        ("tabnine", "tabnine"),
+        ("trae", "trae"),
+        ("kiro", "kiro"),
+        ("factory-droid", "droid"),
+        ("augment", "augment"),
+        ("openhands", "openhands"),
+        ("opendevin", "openhands"),
+        ("qwen", "qwen"),
+        ("zhipu", "zhipu-zcode"),
+        ("zcode", "zhipu-zcode"),
+        ("blackbox", "blackbox-ai"),
+        ("codegpt", "codegpt"),
+        ("zencoder", "zencoder"),
+        ("mentat", "mentat"),
+        ("plandex", "plandex"),
+        ("letta", "letta-code"),
+        ("forgecode", "forgecode"),
+        ("same-dev", "same-dev"),
+        ("traycer", "traycer"),
+        ("aether", "aether"),
+        ("abacus", "abacus-ai"),
+        ("bugbot", "cursor"),
+        ("cubic", "ai-agent"),
+        ("anthropic", "anthropic-claude"),
+        ("amazonq", "amazon-q"),
+        ("openai-code-agent", "openai-codex"),
+        ("codex", "openai-codex"),
     ] {
         if local.contains(token) {
             return Some(id);
@@ -751,6 +1297,9 @@ fn noreply_local_brand(local: &str) -> Option<&'static str> {
     }
     if local == "amp" || local.starts_with("amp-") || local.starts_with("amp+") {
         return Some("amp");
+    }
+    if let Some((id, _)) = generic_bot_login(local) {
+        return Some(id);
     }
     None
 }
@@ -799,6 +1348,8 @@ pub struct Matcher {
     brands: Vec<CompiledBrand>,
     extra_brands: Vec<(String, String)>, // lower, original
     extra_domains: Vec<(String, String)>,
+    extra_emails: Vec<(String, String)>,
+    extra_trailer_keys: Vec<String>,
     extra_patterns: Vec<Regex>,
     ignore_patterns: Vec<Regex>,
     ac: Option<AhoCorasick>,
@@ -827,6 +1378,18 @@ impl Matcher {
             .iter()
             .filter(|s| !s.trim().is_empty())
             .map(|s| (s.trim().to_lowercase(), s.trim().to_string()))
+            .collect();
+        let extra_emails: Vec<(String, String)> = cfg
+            .extra_emails
+            .iter()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| (s.trim().to_lowercase(), s.trim().to_string()))
+            .collect();
+        let extra_trailer_keys: Vec<String> = cfg
+            .extra_trailer_keys
+            .iter()
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
             .collect();
 
         let mut extra_patterns = Vec::new();
@@ -869,6 +1432,21 @@ impl Matcher {
             "automated security fix",
             "ai disclosure",
             "ai-disclosure",
+            "claude-session",
+            "claude.ai/code/session_",
+            "app.devin.ai/sessions",
+            "chatgpt.com/codex/tasks",
+            "cursor.com/background-agent",
+            "jules.google.com/task/",
+            "pr created automatically by",
+            "copilot coding agent",
+            "auto-generated comment",
+            "greptile_comment",
+            "ai-assisted",
+            "llm-assisted",
+            "model:",
+            "[ai]",
+            "conductor",
         ] {
             add(k);
         }
@@ -877,6 +1455,12 @@ impl Matcher {
         }
         for (l, _) in &extra_domains {
             add(l);
+        }
+        for (l, _) in &extra_emails {
+            add(l);
+        }
+        for k in &extra_trailer_keys {
+            add(k);
         }
         let ac = AhoCorasickBuilder::new()
             .ascii_case_insensitive(true)
@@ -887,6 +1471,8 @@ impl Matcher {
             brands,
             extra_brands,
             extra_domains,
+            extra_emails,
+            extra_trailer_keys,
             extra_patterns,
             ignore_patterns,
             ac,
@@ -902,8 +1488,9 @@ impl Matcher {
         if !self.extra_patterns.is_empty() {
             return true;
         }
+        let normalized = normalize_obfuscated(text);
         match &self.ac {
-            Some(ac) => ac.is_match(text),
+            Some(ac) => ac.is_match(text) || (normalized != text && ac.is_match(&normalized)),
             None => true,
         }
     }
@@ -938,6 +1525,22 @@ impl Matcher {
                 return Some(self.extra_brand_hit(orig));
             }
         }
+        for (e, orig) in &self.extra_emails {
+            if email_lower == e {
+                return Some(self.extra_brand_hit(orig));
+            }
+        }
+        if let Some((local, domain)) = email_lower.split_once('@') {
+            if domain == "users.noreply.github.com" || domain.ends_with(".users.noreply.github.com")
+            {
+                if let Some((id, label)) = generic_bot_login(local) {
+                    return Some(BrandHit {
+                        id: id.to_string(),
+                        label: label.to_string(),
+                    });
+                }
+            }
+        }
         None
     }
 
@@ -955,6 +1558,14 @@ impl Matcher {
         for (eb, orig) in &self.extra_brands {
             if lower == *eb || contains_bounded(&lower, eb) {
                 return Some(self.extra_brand_hit(orig));
+            }
+        }
+        if lower.contains("[bot]") || lower.ends_with("-agent") || lower.ends_with(" agent") {
+            if let Some((id, label)) = generic_bot_login(&lower) {
+                return Some(BrandHit {
+                    id: id.to_string(),
+                    label: label.to_string(),
+                });
             }
         }
         None
@@ -979,6 +1590,11 @@ impl Matcher {
         }
         for (d, orig) in &self.extra_domains {
             if contains_bounded(&lower, d) {
+                return Some(self.extra_brand_hit(orig));
+            }
+        }
+        for (e, orig) in &self.extra_emails {
+            if contains_bounded(&lower, e) {
                 return Some(self.extra_brand_hit(orig));
             }
         }
@@ -1016,6 +1632,11 @@ impl Matcher {
         }
         for (eb, orig) in &self.extra_brands {
             if contains_bounded(&lower, eb) {
+                return Some(self.extra_brand_hit(orig));
+            }
+        }
+        for (e, orig) in &self.extra_emails {
+            if contains_bounded(&lower, e) {
                 return Some(self.extra_brand_hit(orig));
             }
         }
@@ -1062,8 +1683,82 @@ impl Matcher {
         None
     }
 
+    fn hidden_comment_hit(&self, inner: &str) -> Option<BrandHit> {
+        let l = inner.to_lowercase();
+        let explicit = if l.contains("copilot coding agent") {
+            Some(BrandHit {
+                id: "github-copilot".into(),
+                label: "GitHub Copilot".into(),
+            })
+        } else if l.contains("greptile") {
+            Some(BrandHit {
+                id: "greptile".into(),
+                label: "Greptile".into(),
+            })
+        } else if l.contains("coderabbit") {
+            Some(BrandHit {
+                id: "coderabbit".into(),
+                label: "CodeRabbit".into(),
+            })
+        } else if l.contains("ellipsis") {
+            Some(BrandHit {
+                id: "ellipsis".into(),
+                label: "Ellipsis".into(),
+            })
+        } else if l.contains("sourcery") {
+            Some(BrandHit {
+                id: "sourcery".into(),
+                label: "Sourcery".into(),
+            })
+        } else if l.contains("qodo") || l.contains("codium") {
+            Some(BrandHit {
+                id: "qodo".into(),
+                label: "Qodo / Codium".into(),
+            })
+        } else if l.contains("graphite") {
+            Some(BrandHit {
+                id: "graphite".into(),
+                label: "Graphite".into(),
+            })
+        } else {
+            None
+        };
+        if let Some(h) = explicit {
+            return Some(h);
+        }
+        if re_hidden_comment_marker().is_match(inner) {
+            if let Some(h) = self.brand_mentioned_in_text(inner) {
+                return Some(h);
+            }
+            return Some(BrandHit {
+                id: "ai-agent".into(),
+                label: "AI agent".into(),
+            });
+        }
+        let marker_words = [
+            "auto-generated",
+            "auto generated",
+            "generated by",
+            "created by",
+            "reviewed",
+            "posted",
+            "comment",
+            "agent",
+            "walkthrough",
+            "summary",
+            "tips",
+        ];
+        if marker_words.iter().any(|w| l.contains(w)) {
+            if let Some(h) = self.brand_mentioned_in_text(inner) {
+                return Some(h);
+            }
+        }
+        None
+    }
+
     pub fn classify_line(&self, line: &str, aggressive_override: bool) -> Option<Finding> {
-        let trimmed = line.trim();
+        let normalized = normalize_obfuscated(line);
+        let trimmed = normalized.trim();
         if trimmed.is_empty() {
             return None;
         }
@@ -1081,6 +1776,12 @@ impl Matcher {
                     f.rule = format!("html-comment:{}", f.rule);
                     return Some(f);
                 }
+                if let Some(hit) = self.hidden_comment_hit(inner) {
+                    return Some(Finding {
+                        rule: "html-comment:hidden-marker".to_string(),
+                        brand: hit.label,
+                    });
+                }
             }
         }
 
@@ -1089,6 +1790,7 @@ impl Matcher {
 
     fn classify_inner(&self, trimmed: &str, aggressive_override: bool) -> Option<Finding> {
         let decorated = strip_decoration(trimmed);
+        let lowered = trimmed.to_lowercase();
 
         for candidate in [trimmed, decorated.as_str()] {
             if let Some(cap) = re_trailer().captures(candidate) {
@@ -1108,6 +1810,8 @@ impl Matcher {
                         "Replit"
                     } else if key.starts_with("entire") {
                         "Entire"
+                    } else if key.starts_with("claude") {
+                        "Anthropic / Claude"
                     } else {
                         "AI agent"
                     };
@@ -1129,14 +1833,76 @@ impl Matcher {
                             brand: hit.label,
                         });
                     }
+                    let disclosure_key = matches!(
+                        key.as_str(),
+                        "assisted-by"
+                            | "generated-by"
+                            | "generated-with"
+                            | "made-with"
+                            | "created-with"
+                            | "powered-by"
+                            | "written-by"
+                            | "built-with"
+                            | "authored-by"
+                            | "ai-assisted"
+                            | "ai-agent"
+                            | "agent"
+                            | "tool"
+                    );
+                    if disclosure_key && re_anonymous_ai().is_match(&value_clean) {
+                        return Some(Finding {
+                            rule: format!("trailer:{key}"),
+                            brand: "Unnamed AI assistant".to_string(),
+                        });
+                    }
+                }
+            }
+        }
+
+        if !self.extra_trailer_keys.is_empty() {
+            for candidate in [trimmed, decorated.as_str()] {
+                if let Some(cap) = re_custom_trailer().captures(candidate) {
+                    let key = cap
+                        .name("key")
+                        .map(|m| m.as_str().trim().to_lowercase())
+                        .unwrap_or_default();
+                    if self.extra_trailer_keys.iter().any(|k| k == &key) {
+                        let value = cap.name("value").map(|m| m.as_str()).unwrap_or("");
+                        let hit = self
+                            .identify_agent_in_value(value.trim())
+                            .or_else(|| self.brand_mentioned_in_text(value));
+                        return Some(Finding {
+                            rule: format!("trailer:{key}"),
+                            brand: hit
+                                .map(|h| h.label)
+                                .unwrap_or_else(|| "custom attribution".to_string()),
+                        });
+                    }
                 }
             }
         }
 
         if !decorated.is_empty() && re_footer().is_match(&decorated) {
-            if let Some(hit) = self.brand_mentioned_in_text(trimmed) {
+            if let Some(hit) = self
+                .brand_mentioned_in_text(trimmed)
+                .or_else(|| model_brand_terms(&lowered))
+            {
                 return Some(Finding {
                     rule: "footer".to_string(),
+                    brand: hit.label,
+                });
+            }
+            if re_anonymous_ai().is_match(trimmed) {
+                return Some(Finding {
+                    rule: "footer".to_string(),
+                    brand: "Unnamed AI assistant".to_string(),
+                });
+            }
+        }
+        if re_hidden_comment_marker().is_match(trimmed) {
+            if let Some(hit) = self.hidden_comment_hit(trimmed) {
+                return Some(Finding {
+                    rule: "hidden-marker".to_string(),
                     brand: hit.label,
                 });
             }
@@ -1153,13 +1919,86 @@ impl Matcher {
                 brand: "Codebuff / Freebuff".to_string(),
             });
         }
-        if re_ai_disclosure().is_match(trimmed) {
-            if let Some(hit) = self.brand_mentioned_in_text(trimmed) {
-                return Some(Finding {
-                    rule: "ai-disclosure".to_string(),
-                    brand: hit.label,
+        if re_claude_session().is_match(trimmed) {
+            return Some(Finding {
+                rule: "footer:claude-session".to_string(),
+                brand: "Anthropic / Claude".to_string(),
+            });
+        }
+        if re_agent_run_links().is_match(&decorated) {
+            let l = lowered.as_str();
+            let brand = if l.contains("devin.ai") {
+                "Devin (Cognition)"
+            } else if l.contains("chatgpt.com/codex") {
+                "OpenAI / Codex"
+            } else if l.contains("cursor.com") {
+                "Cursor"
+            } else if l.contains("jules.google.com") {
+                "Google Gemini / Jules / Antigravity"
+            } else if l.contains("claude.ai") {
+                "Anthropic / Claude"
+            } else {
+                "AI agent"
+            };
+            return Some(Finding {
+                rule: "footer:agent-run-link".to_string(),
+                brand: brand.to_string(),
+            });
+        }
+        if re_auto_pr_line().is_match(&decorated) {
+            let hit = self
+                .brand_mentioned_in_text(trimmed)
+                .unwrap_or_else(|| BrandHit {
+                    id: "ai-agent".into(),
+                    label: "AI agent".into(),
                 });
+            return Some(Finding {
+                rule: "footer:auto-pr".to_string(),
+                brand: hit.label,
+            });
+        }
+        if re_agent_prompt_line().is_match(&decorated) {
+            let brand = if lowered.contains("conductor") {
+                "Conductor / Claude Code"
+            } else {
+                "Anthropic / Claude"
+            };
+            return Some(Finding {
+                rule: "footer:agent-prompt".to_string(),
+                brand: brand.to_string(),
+            });
+        }
+        if re_ai_disclosure().is_match(trimmed) || re_disclosure_line().is_match(&decorated) {
+            let value_part = trimmed
+                .split_once(':')
+                .map(|(_, v)| v.trim().to_lowercase())
+                .unwrap_or_default();
+            let negative = matches!(value_part.as_str(), "none" | "no" | "n/a" | "false" | "0");
+            if !negative {
+                if let Some(hit) = self
+                    .brand_mentioned_in_text(trimmed)
+                    .or_else(|| model_brand_terms(&lowered))
+                {
+                    return Some(Finding {
+                        rule: "ai-disclosure".to_string(),
+                        brand: hit.label,
+                    });
+                }
+                if re_anonymous_ai().is_match(&value_part)
+                    || re_disclosure_line().is_match(&decorated)
+                {
+                    return Some(Finding {
+                        rule: "ai-disclosure".to_string(),
+                        brand: "Unnamed AI assistant".to_string(),
+                    });
+                }
             }
+        }
+        if lowered.contains("[ai]") {
+            return Some(Finding {
+                rule: "ai-disclosure".to_string(),
+                brand: "AI disclosure".to_string(),
+            });
         }
 
         for (i, re) in self.extra_patterns.iter().enumerate() {
@@ -1202,7 +2041,8 @@ impl Matcher {
 
     /// Rewrites known commit-message prefixes (currently Aider's `aider: `).
     pub fn rewrite_line_prefix(&self, line: &str) -> Option<(String, Finding)> {
-        let cap = re_aider_prefix().captures(line)?;
+        let normalized = normalize_obfuscated(line);
+        let cap = re_aider_prefix().captures(&normalized)?;
         let indent = cap.get(1).map(|m| m.as_str()).unwrap_or("");
         let rest = cap.get(2).map(|m| m.as_str()).unwrap_or("");
         Some((
@@ -1261,6 +2101,34 @@ mod tests {
             ("Replit-Commit-Author: Agent", "Replit"),
             ("Entire-Metadata: abc", "Entire"),
             ("Co-authored-by: JetBrains AI <jetbrains-ai[bot]@users.noreply.github.com>", "JetBrains AI / Junie"),
+            ("Claude-Session: https://claude.ai/code/session_abc", "Anthropic / Claude"),
+            ("Co-authored-by: GitHub Copilot <223556219+Copilot@users.noreply.github.com>", "GitHub Copilot"),
+            ("Co-authored-by: Copilot <198982749+Copilot[bot]@users.noreply.github.com>", "GitHub Copilot"),
+            ("Assisted-by: GPT-5", "OpenAI / Codex"),
+            ("Assisted-by: AI", "Unnamed AI assistant"),
+            ("Assisted-by: Coding agent", "Unnamed AI assistant"),
+            ("Assisted-by: Opus 5.5", "Anthropic / Claude"),
+            ("Model: GPT-5", "OpenAI / Codex"),
+            ("AI-assisted: yes", "Unnamed AI assistant"),
+            ("Co-authored-by: QoderAI <qoder_ai@qoder.com>", "Qoder"),
+            ("Co-authored-by: Mistral Vibe <vibe@mistral.ai>", "Mistral Vibe"),
+            ("Co-authored-by: Kimi K2 <bot@moonshot.ai>", "Moonshot Kimi"),
+            ("Co-authored-by: Grok Code <bot@x.ai>", "xAI / Grok"),
+            ("Co-authored-by: Windsurf <windsurf@codeium.com>", "Windsurf / Codeium"),
+            ("Co-authored-by: Lovable <noreply@lovable.dev>", "Lovable"),
+            ("Co-authored-by: Warp <agent@warp.dev>", "Warp"),
+            ("Co-authored-by: Oz Agent <oz-agent@warp.dev>", "Warp"),
+            ("Co-authored-by: Cline <cline@cline.ai>", "Cline / Roo Code / Kilo Code"),
+            ("Co-authored-by: Kilo Code <kiloconnect[bot]@users.noreply.github.com>", "Cline / Roo Code / Kilo Code"),
+            ("Co-authored-by: OpenCode <noreply@opencode.ai>", "OpenCode"),
+            ("Co-authored-by: Devin AI <devin@cognition.ai>", "Devin (Cognition)"),
+            ("Co-authored-by: Gemini CLI <gemini-cli-agent@google.com>", "Google Gemini / Jules / Antigravity"),
+            ("Co-authored-by: Jules <jules@google.com>", "Google Gemini / Jules / Antigravity"),
+            ("Co-authored-by: Roo Code <roomote@roomote.dev>", "Cline / Roo Code / Kilo Code"),
+            ("Co-authored-by: Sourcegraph Cody <cody-agent@sourcegraph.com>", "Sourcegraph Cody"),
+            ("Co-authored-by: Replit Agent <agent@replit.com>", "Replit"),
+            ("Co-authored-by: Bolt <bolt@stackblitz.com>", "Bolt"),
+            ("Co-authored-by: v0 <v0@vercel.com>", "v0 (Vercel)"),
         ] {
             let f = m.classify_line(line, false).unwrap_or_else(|| panic!("not matched: {line}"));
             assert_eq!(f.brand, brand, "line: {line}");
@@ -1278,6 +2146,10 @@ mod tests {
             "Reviewed-by: Bob <bob@example.com>",
             "Fix Claude API client retry",
             "Update cursor position handling",
+            "Co-authored-by: Cursor Smith <cursor.smith@acme.com>",
+            "AI disclosure: none",
+            "AI assistance: none",
+            "<!-- Note: fix the Claude API client -->",
         ] {
             assert!(
                 m.classify_line(line, false).is_none(),
@@ -1307,6 +2179,28 @@ mod tests {
             "Automated security fix generated by OrbisAI Security",
             "Generated with: github.com/o/some-codebuff-repo@abc1234",
             "AI disclosure: Claude",
+            "Generated with [opencode](https://opencode.ai)",
+            "Made with Cursor",
+            "🤖 Generated with Cursor",
+            "PR created automatically by Jules for task [123](https://jules.google.com/task/123) started by @sam",
+            "Link to Devin run: https://app.devin.ai/sessions/abcdef1234",
+            "Created by ChatGPT task: https://chatgpt.com/codex/tasks/task_abc",
+            "<!-- START COPILOT CODING AGENT SUFFIX -->",
+            "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->",
+            "<!-- greptile_comment -->",
+            "Changes auto-committed by Conductor",
+            "Ask Claude to implement the parser",
+            "Generated with GPT-5",
+            "Generated with Sonnet 4",
+            "Generated by AI",
+            "Generated with an AI assistant",
+            "Co-authored-by: Cla\u{200b}ude <noreply@anthropic.com>",
+            "Generated with Cla\u{200b}ude Code",
+            "Claude-Session: https://claude.ai/code/session_xyz",
+            "AI disclosure: AI",
+            "LLM-assisted",
+            "[AI] generated change",
+            "Model: Claude Opus",
         ] {
             assert!(
                 m.classify_line(line, false).is_some(),
@@ -1378,6 +2272,36 @@ mod tests {
                 "should preserve: {line}"
             );
         }
+    }
+
+    #[test]
+    fn custom_tags_emails_and_branch_prefixes() {
+        let cfg = Config {
+            extra_trailer_keys: vec!["X-MyBot-Trailer".to_string()],
+            extra_emails: vec!["bot@myagent.example".to_string()],
+            extra_branch_prefixes: vec!["mybot".to_string()],
+            ..Config::default()
+        };
+        let m = Matcher::new(&cfg).unwrap();
+        let f = m
+            .classify_line("X-MyBot-Trailer: anything", false)
+            .expect("custom trailer");
+        assert_eq!(f.rule, "trailer:x-mybot-trailer");
+        assert!(m
+            .classify_line("Co-authored-by: Bot <bot@myagent.example>", false)
+            .is_some());
+        assert!(branch_agent_with("mybot/fix", &cfg.extra_branch_prefixes).is_some());
+        assert!(branch_agent_with("other/fix", &cfg.extra_branch_prefixes).is_none());
+    }
+
+    #[test]
+    fn custom_email_identity() {
+        let cfg = Config {
+            extra_emails: vec!["bot@myagent.example".to_string()],
+            ..Config::default()
+        };
+        let m = Matcher::new(&cfg).unwrap();
+        assert!(m.identity_agent("MyBot", "bot@myagent.example").is_some());
     }
 
     #[test]

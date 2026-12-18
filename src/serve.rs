@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::filter::{clean_body, clean_title};
+use crate::llm;
 use crate::rules::Matcher;
 use anyhow::{anyhow, Result};
 use hmac::{Hmac, Mac};
@@ -102,7 +102,8 @@ fn push_edit(
     matcher: &Matcher,
     method: &str,
 ) {
-    let cleaned = clean_body(body, matcher);
+    let cfg = Config::load_best_effort();
+    let cleaned = llm::clean_body_auto(body, matcher, &cfg, "body", false);
     if !cleaned.changed() {
         return;
     }
@@ -130,8 +131,9 @@ fn push_body_title_edit(
     what: &str,
     matcher: &Matcher,
 ) {
-    let cleaned_body = body.map(|b| clean_body(b, matcher));
-    let cleaned_title = title.and_then(|t| clean_title(t, matcher));
+    let cfg = Config::load_best_effort();
+    let cleaned_body = body.map(|b| llm::clean_body_auto(b, matcher, &cfg, "body", false));
+    let cleaned_title = title.and_then(|t| llm::clean_title_auto(t, matcher, &cfg, "title", false));
     let body_changed = cleaned_body.as_ref().map(|c| c.changed()).unwrap_or(false);
     if !body_changed && cleaned_title.is_none() {
         return;
@@ -167,7 +169,8 @@ fn push_graphql_edit(
     query: &str,
     matcher: &Matcher,
 ) {
-    let cleaned = clean_body(body, matcher);
+    let cfg = Config::load_best_effort();
+    let cleaned = llm::clean_body_auto(body, matcher, &cfg, "body", false);
     if !cleaned.changed() {
         return;
     }
@@ -358,6 +361,7 @@ pub fn plan_gitlab_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec
     }) else {
         return edits;
     };
+    let cfg = Config::load_best_effort();
     let clean_fields = |body: Option<&str>,
                         title: Option<&str>|
      -> Option<(Option<String>, Option<String>, usize)> {
@@ -365,14 +369,14 @@ pub fn plan_gitlab_edits(event: &str, payload: &Value, matcher: &Matcher) -> Vec
         let mut new_title = None;
         let mut removed = 0usize;
         if let Some(b) = body {
-            let c = clean_body(b, matcher);
+            let c = llm::clean_body_auto(b, matcher, &cfg, "body", false);
             if c.changed() && !c.text.trim().is_empty() {
                 removed += c.removed.len();
                 new_body = Some(c.text);
             }
         }
         if let Some(t) = title {
-            if let Some(c) = clean_title(t, matcher) {
+            if let Some(c) = llm::clean_title_auto(t, matcher, &cfg, "title", false) {
                 removed += 1;
                 new_title = Some(c);
             }
