@@ -10,6 +10,16 @@ A single small Rust binary with layered interception:
 
 No TLS interception, no daemon required for local use, no mutations to git history.
 
+## Agent skill
+
+Install the [Shameless CLI](https://github.com/hongkongkiwi-ai-lab/no-shameless-promotion/releases) on your PATH, then add the [on-demand skill](.agents/skills/shameless/SKILL.md) to a project.
+
+```sh
+npx skills add hongkongkiwi-ai-lab/no-shameless-promotion --skill shameless -a codex
+```
+
+Try “Use Shameless to scan the last five commit messages and show me what matched.” Installing the instructions leaves hooks and Git history unchanged.
+
 ## Quick start
 
 ```sh
