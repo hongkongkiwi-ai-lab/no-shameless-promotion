@@ -267,19 +267,36 @@ fn main() {
     let argv: Vec<OsString> = std::env::args_os().collect();
 
     // Transparent argv[0] dispatch for git/gh/glab shim symlinks.
-    if let Some(first) = argv.first() {
-        if let Some(name) = Path::new(first).file_name().and_then(|s| s.to_str()) {
-            let stem = name
-                .strip_suffix(std::env::consts::EXE_SUFFIX)
-                .unwrap_or(name);
-            if matches!(stem, "git" | "gh" | "glab") {
-                let code = shim::run_tool(stem, argv[1..].to_vec());
-                exit(code);
-            }
+    let reporter = friendly_crash::builder!();
+    if let Some(name) = argv
+        .first()
+        .and_then(|arg| Path::new(arg).file_name())
+        .and_then(|s| s.to_str())
+    {
+        let stem = name
+            .strip_suffix(std::env::consts::EXE_SUFFIX)
+            .unwrap_or(name);
+        if matches!(stem, "git" | "gh" | "glab") {
+            let code = reporter
+                .interactive(false)
+                .run(|| shim::run_tool(stem, argv[1..].to_vec()));
+            exit(code);
         }
     }
 
     let cli = Cli::parse_from(&argv);
+    let interactive = !matches!(
+        cli.command,
+        Commands::Hook { .. }
+            | Commands::Shim { .. }
+            | Commands::Serve(_)
+            | Commands::McpProxy { .. }
+            | Commands::Action(_)
+    );
+    reporter.interactive(interactive).run(|| run_cli(cli));
+}
+
+fn run_cli(cli: Cli) {
     match run(cli) {
         Ok(code) => exit(code),
         Err(e) => {

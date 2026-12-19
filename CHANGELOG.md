@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-12-20
+
+### Added
+
+- Offer a prefilled GitHub issue when a Rust panic escapes the CLI. Review the draft before submitting. Panic messages and backtraces stay out of the link.
+- Save a local crash report and suppress interactive prompts in hook, shim, server, MCP proxy and Action mode.
+
 ## 0.2.0 — 2026-12-18
 
 ### Attribution research + optional LLM + custom config

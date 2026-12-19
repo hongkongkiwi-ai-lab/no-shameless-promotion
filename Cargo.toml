@@ -1,9 +1,10 @@
 [package]
 name = "shameless"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Intercept and strip AI-vendor attribution/advertising from commits, pull requests, issues, and reviews."
 license = "MIT"
+repository = "https://github.com/hongkongkiwi-ai-lab/no-shameless-promotion"
 
 [[bin]]
 name = "shameless"
@@ -13,6 +14,7 @@ path = "src/main.rs"
 anyhow = "1"
 aho-corasick = "1"
 clap = { version = "4", features = ["derive"] }
+friendly-crash = "0.1"
 hex = "0.4"
 hmac = "0.12"
 regex = "1"
