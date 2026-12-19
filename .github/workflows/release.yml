@@ -24,7 +24,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  skill:
+    uses: hongkongkiwi-ai-lab/.github/.github/workflows/package-skill.yml@0c2db2637d2d7ae27cee9f23a75a2ac89b3c82ab
+    with:
+      skill: shameless
+      directory: .agents/skills/shameless
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
   release:
+    needs: skill
     uses: hongkongkiwi-ai-lab/.github/.github/workflows/release-rust.yml@main
     with:
       tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
