@@ -1,10 +1,23 @@
+![Developer tools  /  Git · Attribution review](.github/readme.svg)
+
 # Shameless
 
-Strip AI-vendor attribution and advertising from git commits, pull requests, issues, comments, reviews, and releases.
+**Find AI vendor promotions in Git commits and GitHub posts. Review the matches before installing hooks or enabling automatic cleanup.**
 
-A single small Rust binary with layered interception:
+[Quick start](#quick-start) · [Patterns](#what-it-strips) · [GitHub Action](#ci-and-github-action) · [Security](#security-notes)
 
-1. **Config layer** — `shameless doctor` detects installed coding harnesses and repairs their attribution toggles (with backups).
+Start with an inventory of installed agents and their attribution settings.
+
+```sh
+shameless agents --all
+shameless doctor
+```
+
+Use `shameless doctor --fix` only when you want to change those settings.
+
+## Where Shameless runs
+
+1. **Config layer** — `shameless doctor --fix` detects installed coding harnesses and repairs their attribution toggles (with backups).
 2. **Local artifact layer** — git hooks sanitize commit messages before they exist; `pre-push` blocks residual trailers; PATH shims for `git`, `gh`, and `glab` rewrite messages and PR/issue bodies as commands are invoked.
 3. **Remote layer** — GitHub Action for CI checks and body auto-fixes; webhook server for org-wide PR/issue/comment/release cleanup; optional MCP proxy for GitHub MCP servers.
 
